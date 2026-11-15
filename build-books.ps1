@@ -1,7 +1,8 @@
 # build-books.ps1
-# Extracts 'Harry Potter Fan Fiction - Book 1.docx' and 'Harry Potter Fan Fiction - Book 2 (WIP).docx'
-# into a standalone 'books-data.js' file for the web reader app.
+# Reads catalog.json and extracts all configured + auto-discovered .docx stories
+# (from repository root or stories/ subfolders) into standalone books-data.js.
 
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Escape-Html([string]$text) {
@@ -12,20 +13,47 @@ function Escape-Html([string]$text) {
     return $t
 }
 
+function Slugify-Id([string]$text) {
+    $slug = $text.ToLowerInvariant()
+    $slug = [regex]::Replace($slug, '[^a-z0-9]+', '-')
+    $slug = $slug.Trim('-')
+    if (-not $slug) { $slug = "story-" + [guid]::NewGuid().ToString("N").Substring(0, 8) }
+    return $slug
+}
+
+function Infer-Universe([string]$relPath, [string]$fileName) {
+    $combined = ($relPath + " " + $fileName).ToLowerInvariant()
+    if ($combined -match 'marvel|avengers|spider-man|spiderman|iron\s*man|x-men|thor|captain\s*america|mcu|loki|deadpool') {
+        return "marvel"
+    }
+    if ($combined -match 'harry\s*potter|hogwarts|wizarding|potter') {
+        return "harry-potter"
+    }
+    return "other"
+}
+
 function Parse-DocxBook {
     param(
         [string]$FilePath,
+        [string]$RelativeSourcePath,
         [string]$BookId,
+        [string]$UniverseId,
+        [string]$SeriesTitle,
         [string]$BookTitle,
         [string]$BookSubtitle,
-        [string]$Badge
+        [string]$VolumeLabel,
+        [string]$Emblem,
+        [string]$CoverTheme,
+        [string]$Badge,
+        [bool]$Locked = $false,
+        [string]$PasscodeHash = ""
     )
 
     $resolved = (Resolve-Path $FilePath).Path
     $fileInfo = Get-Item $resolved
     $zip = [System.IO.Compression.ZipFile]::OpenRead($resolved)
     $entry = $zip.GetEntry('word/document.xml')
-    $reader = New-Object System.IO.StreamReader($entry.Open())
+    $reader = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
     [xml]$xml = $reader.ReadToEnd()
     $reader.Close()
     $zip.Dispose()
@@ -121,47 +149,142 @@ function Parse-DocxBook {
         }
     }
 
-    return [ordered]@{
+    $bookObj = [ordered]@{
         id           = $BookId
+        universe     = $UniverseId
+        series       = $SeriesTitle
         title        = $BookTitle
         subtitle     = $BookSubtitle
+        volumeLabel  = $VolumeLabel
+        emblem       = $Emblem
+        coverTheme   = $CoverTheme
         badge        = $Badge
-        sourceFile   = $fileInfo.Name
+        sourceFile   = $RelativeSourcePath
         lastModified = $fileInfo.LastWriteTimeUtc.ToString("o")
         fileSize     = $fileInfo.Length
         wordCount    = $totalWords
         chapterCount = $chapters.Count
+        locked       = $Locked
         chapters     = $chapters
     }
+
+    if ($Locked -and $PasscodeHash) {
+        $bookObj["passcodeHash"] = $PasscodeHash
+    }
+
+    return $bookObj
 }
 
 $rootDir = if ($PSScriptRoot) { $PSScriptRoot } else { $PWD.Path }
+$catalogPath = Join-Path $rootDir "catalog.json"
 
-Write-Host "Extracting Book 1..."
-$book1 = Parse-DocxBook `
-    -FilePath (Join-Path $rootDir "Harry Potter Fan Fiction - Book 1.docx") `
-    -BookId "book-1" `
-    -BookTitle "Book 1: The Boy Who Was Loved" `
-    -BookSubtitle "From Privet Drive to the Grand Alliance" `
-    -Badge "Complete"
+if (Test-Path $catalogPath) {
+    $catalog = Get-Content $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
+} else {
+    $catalog = [pscustomobject]@{
+        siteTitle    = "The Multiverse Archives"
+        siteSubtitle = "Unofficial Multi-Fandom Fan Fiction Library — Wizarding World, Marvel & Beyond"
+        universes    = [pscustomobject]@{}
+        books        = @()
+    }
+}
 
-Write-Host "  -> Chapters: $($book1.chapterCount), Words: $($book1.wordCount)"
+$booksList = New-Object System.Collections.Generic.List[object]
+$seenFiles = @{}
 
-Write-Host "Extracting Book 2..."
-$book2 = Parse-DocxBook `
-    -FilePath (Join-Path $rootDir "Harry Potter Fan Fiction - Book 2 (WIP).docx") `
-    -BookId "book-2" `
-    -BookTitle "Book 2: The Next Generation" `
-    -BookSubtitle "The Rise of the Pantheon & The New Era" `
-    -Badge "Work in Progress"
+# 1. Process explicitly configured books from catalog.json
+foreach ($entry in $catalog.books) {
+    $relSource = ($entry.sourceFile -replace '\\', '/')
+    $fullPath = Join-Path $rootDir $entry.sourceFile
+    if (-not (Test-Path $fullPath)) {
+        Write-Warning "Skipping missing file from catalog.json: $relSource"
+        continue
+    }
 
-Write-Host "  -> Chapters: $($book2.chapterCount), Words: $($book2.wordCount)"
+    $seenFiles[(Resolve-Path $fullPath).Path.ToLowerInvariant()] = $true
+    $universeId = if ($entry.universe) { $entry.universe } else { "other" }
+    $uniMeta = $catalog.universes.$universeId
+    $emblem = if ($entry.emblem) { $entry.emblem } elseif ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { "✦" }
+    $coverTheme = if ($entry.coverTheme) { $entry.coverTheme } elseif ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "default" }
+    $volLabel = if ($entry.volumeLabel) { $entry.volumeLabel } else { "STORY" }
+    $isLocked = [bool]$entry.locked
+    $passHash = if ($entry.passcodeHash) { [string]$entry.passcodeHash } else { "" }
+
+    Write-Host "Extracting $($entry.title) [$universeId]..."
+    $parsed = Parse-DocxBook `
+        -FilePath $fullPath `
+        -RelativeSourcePath $relSource `
+        -BookId $entry.id `
+        -UniverseId $universeId `
+        -SeriesTitle ([string]$entry.series) `
+        -BookTitle $entry.title `
+        -BookSubtitle ([string]$entry.subtitle) `
+        -VolumeLabel $volLabel `
+        -Emblem $emblem `
+        -CoverTheme $coverTheme `
+        -Badge ([string]$entry.badge) `
+        -Locked $isLocked `
+        -PasscodeHash $passHash
+
+    Write-Host "  -> Chapters: $($parsed.chapterCount), Words: $($parsed.wordCount)"
+    $booksList.Add($parsed)
+}
+
+# 2. Auto-discover any other .docx files in root or stories/ subfolders
+$searchRoots = @($rootDir)
+$storiesDir = Join-Path $rootDir "stories"
+if (Test-Path $storiesDir) {
+    $discoveredFiles = @(Get-ChildItem -Path $rootDir -Filter "*.docx" -File) + @(Get-ChildItem -Path $storiesDir -Filter "*.docx" -File -Recurse)
+} else {
+    $discoveredFiles = @(Get-ChildItem -Path $rootDir -Filter "*.docx" -File)
+}
+
+foreach ($file in $discoveredFiles) {
+    # Ignore Word temp lock files (~$...)
+    if ($file.Name.StartsWith('~$')) { continue }
+    $resolvedKey = $file.FullName.ToLowerInvariant()
+    if ($seenFiles.ContainsKey($resolvedKey)) { continue }
+    $seenFiles[$resolvedKey] = $true
+
+    $relSource = $file.FullName.Substring($rootDir.Length).TrimStart('\', '/') -replace '\\', '/'
+    $universeId = Infer-Universe $relSource $file.Name
+    $uniMeta = $catalog.universes.$universeId
+
+    $baseTitle = [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
+    $isWip = $baseTitle -match '\(WIP\)|\bWIP\b'
+    $cleanTitle = ($baseTitle -replace '\s*\(WIP\)\s*', '').Trim()
+    $badge = if ($isWip) { "Work in Progress" } else { "Story" }
+    $bookId = Slugify-Id $cleanTitle
+    $emblem = if ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { "✦" }
+    $coverTheme = if ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "default" }
+    $sub = if ($uniMeta -and $uniMeta.name) { "$($uniMeta.name) Fan Fiction" } else { "Fan Fiction" }
+
+    Write-Host "Auto-discovered story: $cleanTitle [$universeId] ($relSource)..."
+    $parsed = Parse-DocxBook `
+        -FilePath $file.FullName `
+        -RelativeSourcePath $relSource `
+        -BookId $bookId `
+        -UniverseId $universeId `
+        -SeriesTitle "" `
+        -BookTitle $cleanTitle `
+        -BookSubtitle $sub `
+        -VolumeLabel "CHRONICLE" `
+        -Emblem $emblem `
+        -CoverTheme $coverTheme `
+        -Badge $badge `
+        -Locked $false `
+        -PasscodeHash ""
+
+    Write-Host "  -> Chapters: $($parsed.chapterCount), Words: $($parsed.wordCount)"
+    $booksList.Add($parsed)
+}
 
 $payload = [ordered]@{
-    seriesTitle    = "The Harry Potter Chronicles"
-    seriesSubtitle = "An Alternate Universe Saga"
-    generatedAt    = (Get-Date).ToUniversalTime().ToString("o")
-    books          = @($book1, $book2)
+    siteTitle    = if ($catalog.siteTitle) { $catalog.siteTitle } else { "The Multiverse Archives" }
+    siteSubtitle = if ($catalog.siteSubtitle) { $catalog.siteSubtitle } else { "Unofficial Multi-Fandom Fan Fiction Library" }
+    universes    = $catalog.universes
+    generatedAt  = (Get-Date).ToUniversalTime().ToString("o")
+    books        = $booksList
 }
 
 $json = $payload | ConvertTo-Json -Depth 10 -Compress

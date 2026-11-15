@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-  <title>The Harry Potter Chronicles — Fan Fiction Reader</title>
+  <title>The Multiverse Archives — Fan Fiction Reader</title>
   <meta name="description"
-    content="Standalone e-reader for Book 1: The Boy Who Was Loved and Book 2: The Next Generation." />
+    content="Standalone multi-fandom fan fiction archive & e-reader for Harry Potter, Marvel, and beyond." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -31,19 +31,18 @@
       </button>
 
       <div id="brand-logo" class="brand-logo" role="button" tabindex="0" title="Return to Library">
-        <span class="brand-crest" aria-hidden="true">⚡</span>
+        <span class="brand-crest" aria-hidden="true">✦</span>
         <div class="brand-titles">
-          <span id="header-series-title" class="brand-title">The Harry Potter Chronicles</span>
-          <span id="header-context-subtitle" class="brand-subtitle">Two-Book Fan Fiction Collection</span>
+          <span id="header-series-title" class="brand-title">The Multiverse Archives</span>
+          <span id="header-context-subtitle" class="brand-subtitle">Multi-Fandom Fan Fiction Library</span>
         </div>
       </div>
     </div>
 
     <!-- Reader Context Controls (visible in Reader Mode) -->
     <div id="reader-nav-center" class="reader-nav-center hidden">
-      <div class="book-switcher-pills" role="tablist" aria-label="Switch Book">
-        <button id="pill-book-1" class="book-pill active" data-book-id="book-1" role="tab">Book 1</button>
-        <button id="pill-book-2" class="book-pill" data-book-id="book-2" role="tab">Book 2</button>
+      <div id="book-switcher-pills" class="book-switcher-pills" role="tablist" aria-label="Switch Book">
+        <!-- Populated dynamically -->
       </div>
       <button id="btn-toc" class="toc-trigger-btn" title="Table of Contents (T)">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -63,7 +62,7 @@
 
     <div class="header-right">
       <!-- Search Trigger -->
-      <button id="btn-search" class="icon-btn" title="Search Across Both Books (Ctrl+K or /)">
+      <button id="btn-search" class="icon-btn" title="Search Across Stories (Ctrl+K or /)">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="11" cy="11" r="8"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -109,21 +108,15 @@
   <!-- ==================== LIBRARY VIEW ==================== -->
   <main id="library-view" class="library-view">
     <section class="hero-section">
-      <div class="hero-ornament" aria-hidden="true">✦ ─── ⚡ ─── ✦</div>
+      <div class="hero-ornament" aria-hidden="true">✦ ─── ❖ ─── ✦</div>
       <div class="hero-title-row">
-        <h1 id="library-series-title" class="hero-title">The Harry Potter Chronicles</h1>
-        <button id="btn-edit-titles" class="edit-titles-btn" title="Customize Series & Book Titles">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 20h9"></path>
-            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
-          </svg>
-        </button>
+        <h1 id="library-series-title" class="hero-title">The Multiverse Archives</h1>
       </div>
-      <p id="library-series-subtitle" class="hero-subtitle">A Two-Book Alternate Universe Fan Fiction Saga</p>
+      <p id="library-series-subtitle" class="hero-subtitle">Unofficial Multi-Fandom Fan Fiction Library — Wizarding World, Marvel &amp; Beyond</p>
       <div id="sync-status-pill" class="sync-status-pill"
-        title="Books automatically stay in sync when new .docx changes are pushed">
+        title="Stories automatically stay in sync when new .docx changes are pushed">
         <span class="sync-dot"></span>
-        <span id="sync-status-text">2 Books Loaded • 234 Chapters • 253,060 Words</span>
+        <span id="sync-status-text">Loading archive...</span>
       </div>
     </section>
 
@@ -149,6 +142,11 @@
         </button>
       </div>
     </section>
+
+    <!-- Universe Filter Pills -->
+    <div id="universe-filter-bar" class="universe-filter-bar" role="tablist" aria-label="Filter by Fandom Universe">
+      <!-- Populated dynamically -->
+    </div>
 
     <!-- Bookshelf Grid -->
     <section id="bookshelf-grid" class="bookshelf-grid" aria-label="Bookshelf">
@@ -189,15 +187,10 @@
     <!-- Fan Fiction Legal Disclaimer -->
     <footer class="legal-disclaimer" role="contentinfo" aria-label="Fan Fiction Disclaimer">
       <div class="disclaimer-badge">UNOFFICIAL FAN FICTION DISCLAIMER</div>
-      <p>
-        This is a non-commercial, fan-created work of fiction written purely for entertainment and out of appreciation
-        for the Wizarding World.
-        The <em>Harry Potter</em> universe, its original characters, settings, names, and related indicia are the sole
-        intellectual property and copyright of
-        <strong>J.K. Rowling</strong>, Warner Bros. Entertainment Inc., and their respective publishers and license
-        holders.
-        No copyright or trademark infringement is intended, and this project makes no claim of ownership over J.K.
-        Rowling’s original works.
+      <p id="library-disclaimer-text">
+        This archive contains non-commercial, fan-created works of fiction written purely for entertainment and transformative appreciation.
+        All original universes, characters, settings, names, and related indicia remain the sole intellectual property and copyright of their respective creators and rights holders — including <strong>J.K. Rowling / Warner Bros.</strong> (Wizarding World) and <strong>Marvel Entertainment / Disney</strong> (Marvel Universe).
+        No copyright or trademark infringement is intended.
       </p>
     </footer>
   </main>
@@ -236,7 +229,7 @@
               <span id="chapter-complete-text">Mark Completed</span>
             </button>
           </div>
-          <div class="chapter-ornament" aria-hidden="true">─── ✦ ⚡ ✦ ───</div>
+          <div id="chapter-ornament" class="chapter-ornament" aria-hidden="true">─── ✦ ❖ ✦ ───</div>
         </header>
 
         <!-- Chapter Story Content -->
@@ -268,9 +261,8 @@
             </button>
           </nav>
 
-          <p class="chapter-disclaimer-note">
-            Unofficial, non-commercial fan fiction. The <em>Harry Potter</em> universe and characters are the property
-            of <strong>J.K. Rowling</strong>. No infringement intended.
+          <p id="chapter-disclaimer-note" class="chapter-disclaimer-note">
+            Unofficial, non-commercial fan fiction. Original characters and universes belong to their respective rights holders. No infringement intended.
           </p>
         </footer>
       </div>
@@ -364,9 +356,8 @@
       <button id="btn-close-toc" class="icon-btn" aria-label="Close Table of Contents">✕</button>
     </div>
 
-    <div class="toc-book-tabs">
-      <button id="toc-tab-book-1" class="toc-book-tab active" data-book-id="book-1">Book 1 (152)</button>
-      <button id="toc-tab-book-2" class="toc-book-tab" data-book-id="book-2">Book 2 (82)</button>
+    <div id="toc-book-tabs" class="toc-book-tabs">
+      <!-- Populated dynamically -->
     </div>
 
     <div class="toc-filter-row">
@@ -545,12 +536,10 @@
       </div>
 
       <div class="search-filter-bar">
-        <div class="search-scope-pills">
-          <button class="scope-pill active" data-scope="all">Both Books</button>
-          <button class="scope-pill" data-scope="book-1">Book 1 Only</button>
-          <button class="scope-pill" data-scope="book-2">Book 2 Only</button>
+        <div id="search-scope-pills" class="search-scope-pills">
+          <button class="scope-pill active" data-scope="all">All Stories</button>
         </div>
-        <span id="search-stats-text" class="search-stats-text">Type at least 2 characters to search 253,060 words</span>
+        <span id="search-stats-text" class="search-stats-text">Type at least 2 characters to search</span>
       </div>
 
       <div id="search-results-list" class="search-results-list">
@@ -559,65 +548,24 @@
     </div>
   </div>
 
-  <!-- ==================== EDIT TITLES MODAL ==================== -->
-  <div id="edit-titles-modal" class="modal-overlay hidden" role="dialog" aria-modal="true"
-    aria-label="Customize Book Titles">
-    <div class="small-modal-card">
-      <div class="drawer-header">
-        <h2 class="drawer-title">Customize Titles</h2>
-        <button id="btn-close-titles-modal" class="icon-btn">✕</button>
-      </div>
-      <div class="modal-form-body">
-        <div class="form-field">
-          <label for="input-series-title">Series Title</label>
-          <input id="input-series-title" type="text" class="drawer-input" />
-        </div>
-        <div class="form-field">
-          <label for="input-series-subtitle">Series Subtitle</label>
-          <input id="input-series-subtitle" type="text" class="drawer-input" />
-        </div>
-        <div class="form-field">
-          <label for="input-book1-title">Book 1 Title</label>
-          <input id="input-book1-title" type="text" class="drawer-input" />
-        </div>
-        <div class="form-field">
-          <label for="input-book1-subtitle">Book 1 Subtitle</label>
-          <input id="input-book1-subtitle" type="text" class="drawer-input" />
-        </div>
-        <div class="form-field">
-          <label for="input-book2-title">Book 2 Title</label>
-          <input id="input-book2-title" type="text" class="drawer-input" />
-        </div>
-        <div class="form-field">
-          <label for="input-book2-subtitle">Book 2 Subtitle</label>
-          <input id="input-book2-subtitle" type="text" class="drawer-input" />
-        </div>
-        <div class="modal-actions">
-          <button id="btn-reset-titles" class="secondary-btn">Reset Defaults</button>
-          <button id="btn-save-titles" class="primary-gold-btn">Save Titles</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ==================== BOOK 2 PASSCODE MODAL ==================== -->
-  <div id="passcode-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Unlock Book 2">
+  <!-- ==================== PASSCODE UNLOCK MODAL ==================== -->
+  <div id="passcode-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Unlock Restricted Story">
     <div class="small-modal-card passcode-modal-card">
       <div class="drawer-header">
         <div>
-          <h2 class="drawer-title">🔒 Restricted Section — Book 2</h2>
-          <p class="drawer-subtitle">Enter the author’s access code to unlock Book 2</p>
+          <h2 id="passcode-modal-title" class="drawer-title">🔒 Restricted Section</h2>
+          <p id="passcode-modal-subtitle" class="drawer-subtitle">Enter the author’s access code to unlock this story</p>
         </div>
         <button id="btn-close-passcode" class="icon-btn" aria-label="Close">✕</button>
       </div>
       <form id="passcode-form" class="modal-form-body">
         <div class="form-field">
-          <label for="input-book2-passcode">Secret Access Code</label>
+          <label for="input-book-passcode">Secret Access Code</label>
           <input
-            id="input-book2-passcode"
+            id="input-book-passcode"
             type="password"
             inputmode="numeric"
-            placeholder="Enter 6-digit code..."
+            placeholder="Enter access code..."
             class="drawer-input passcode-input"
             autocomplete="off"
           />
@@ -625,32 +573,7 @@
         </div>
         <div class="modal-actions">
           <button type="button" id="btn-cancel-passcode" class="secondary-btn">Cancel</button>
-          <button type="submit" class="primary-gold-btn">Unlock Book 2</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ==================== BOOK 2 PASSCODE MODAL ==================== -->
-  <div id="passcode-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Unlock Book 2">
-    <div class="small-modal-card passcode-modal-card">
-      <div class="drawer-header">
-        <div>
-          <h2 class="drawer-title">🔒 Restricted Section — Book 2</h2>
-          <p class="drawer-subtitle">Enter the author’s access code to unlock Book 2</p>
-        </div>
-        <button id="btn-close-passcode" class="icon-btn" aria-label="Close">✕</button>
-      </div>
-      <form id="passcode-form" class="modal-form-body">
-        <div class="form-field">
-          <label for="input-book2-passcode">Secret Access Code</label>
-          <input id="input-book2-passcode" type="password" inputmode="numeric" placeholder="Enter 6-digit code..."
-            class="drawer-input passcode-input" autocomplete="off" />
-          <span id="passcode-error-msg" class="passcode-error hidden">Incorrect code. Please try again.</span>
-        </div>
-        <div class="modal-actions">
-          <button type="button" id="btn-cancel-passcode" class="secondary-btn">Cancel</button>
-          <button type="submit" class="primary-gold-btn">Unlock Book 2</button>
+          <button id="btn-submit-passcode" type="submit" class="primary-gold-btn">Unlock Story</button>
         </div>
       </form>
     </div>

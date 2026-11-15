@@ -3,7 +3,8 @@ name: Auto-Update Books Data on .docx Push
 on:
   push:
     paths:
-      - '*.docx'
+      - '**/*.docx'
+      - 'catalog.json'
       - 'build-books.ps1'
   workflow_dispatch:
 
@@ -32,4 +33,3 @@ jobs:
             git commit -m "chore: auto-update books-data.js from .docx"
             git push
           fi
-

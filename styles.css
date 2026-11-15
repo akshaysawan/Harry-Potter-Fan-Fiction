@@ -355,24 +355,83 @@ html, body {
   line-height: 1.2;
 }
 
-.edit-titles-btn {
-  background: transparent;
-  border: 1px solid var(--border-color);
-  color: var(--text-muted);
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  display: inline-flex;
+/* Universe Filter Bar */
+.universe-filter-bar {
+  display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  transition: all 0.15s;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin: 0 auto 1.75rem;
 }
 
-.edit-titles-btn:hover {
-  color: var(--accent-primary);
-  border-color: var(--accent-gold);
+.universe-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
   background: var(--bg-paper);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.universe-tab-pill:hover {
+  border-color: var(--accent-gold);
+  color: var(--text-main);
+  transform: translateY(-1px);
+}
+
+.universe-tab-pill.active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.universe-tab-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.15);
+  color: inherit;
+}
+
+.universe-tab-pill.active .universe-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.empty-universe-card {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 3rem 1.5rem;
+  background: var(--bg-paper);
+  border: 1px dashed var(--border-color);
+  border-radius: 16px;
+  color: var(--text-muted);
+}
+
+.empty-universe-icon {
+  font-size: 2rem;
+  margin-bottom: 0.6rem;
+}
+
+.empty-universe-card h3 {
+  font-family: 'Cinzel', Georgia, serif;
+  color: var(--text-main);
+  margin-bottom: 0.4rem;
+}
+
+.empty-universe-card p {
+  font-size: 0.9rem;
+  max-width: 520px;
+  margin: 0 auto;
+  line-height: 1.5;
 }
 
 .hero-subtitle {
@@ -501,12 +560,39 @@ html, body {
   user-select: none;
 }
 
-.book-cover-art.cover-book-1 {
+.book-cover-art.cover-book-1,
+.book-cover-art.cover-hp-1 {
   background: radial-gradient(circle at 30% 25%, #8c2318 0%, #4e100a 70%, #2d0704 100%);
 }
 
-.book-cover-art.cover-book-2 {
+.book-cover-art.cover-book-2,
+.book-cover-art.cover-hp-2 {
   background: radial-gradient(circle at 30% 25%, #163b5c 0%, #0b2136 70%, #06121e 100%);
+}
+
+.book-cover-art.cover-marvel {
+  background: radial-gradient(circle at 30% 25%, #a11d24 0%, #5c1018 55%, #1f1930 100%);
+  border-color: rgba(255, 209, 102, 0.5);
+}
+
+.book-cover-art.cover-other,
+.book-cover-art.cover-default {
+  background: radial-gradient(circle at 30% 25%, #3b3561 0%, #201c3a 70%, #110e21 100%);
+}
+
+.universe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  color: var(--accent-gold);
 }
 
 .book-cover-art::before {
@@ -1353,20 +1439,24 @@ body.mode-paginated .chapter-content {
 
 /* TOC Drawer Specifics */
 .toc-book-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 0.65rem 1rem 0;
-  gap: 0.5rem;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 0.65rem 1rem 0.2rem;
+  gap: 0.45rem;
+  scrollbar-width: thin;
 }
 
 .toc-book-tab {
-  padding: 0.5rem;
+  flex: 1 0 auto;
+  white-space: nowrap;
+  padding: 0.48rem 0.75rem;
   border-radius: 8px;
   border: 1px solid var(--border-color);
   background: var(--bg-subtle);
   color: var(--text-muted);
   font-weight: 600;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   cursor: pointer;
 }
 
@@ -1721,7 +1811,7 @@ body.mode-paginated .chapter-content {
 }
 
 /* ==========================================================================
-   MODALS (SEARCH & EDIT TITLES)
+   MODALS (SEARCH & PASSCODE)
    ========================================================================== */
 .modal-overlay {
   position: fixed;
@@ -1782,6 +1872,7 @@ body.mode-paginated .chapter-content {
 
 .search-scope-pills {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
 }
 

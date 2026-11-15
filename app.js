@@ -1,32 +1,25 @@
 /**
  * ============================================================================
- * THE HARRY POTTER CHRONICLES — STANDALONE FAN FICTION READER
+ * THE MULTIVERSE ARCHIVES — MULTI-FANDOM FAN FICTION READER
  * ============================================================================
- * Configurable Defaults (You can edit these directly or via the pencil icon in the UI):
  */
-const DEFAULT_TITLES = {
-  seriesTitle: "The Harry Potter Chronicles",
-  seriesSubtitle: "A Two-Book Alternate Universe Fan Fiction Saga",
-  "book-1": {
-    title: "Book 1: The Boy Who Was Loved",
-    subtitle: "From Privet Drive to the Grand Alliance"
-  },
-  "book-2": {
-    title: "Book 2: The Next Generation",
-    subtitle: "The Rise of the Pantheon & The New Era"
-  }
+const DEFAULT_SITE_CONFIG = {
+  siteTitle: "The Multiverse Archives",
+  siteSubtitle: "Unofficial Multi-Fandom Fan Fiction Library — Wizarding World, Marvel & Beyond",
+  defaultDisclaimer:
+    "Unofficial, non-commercial fan fiction written purely for entertainment. All original universes, characters, and settings belong to their respective rights holders."
 };
 
 const STORAGE_KEYS = {
   STATE: "hp_reader_state_v1",
   PREFS: "hp_reader_prefs_v1",
   BOOKMARKS: "hp_reader_bookmarks_v1",
-  TITLES: "hp_reader_custom_titles_v1",
-  BOOK2_UNLOCKED: "hp_reader_book2_unlocked_v1"
+  BOOK2_UNLOCKED: "hp_reader_book2_unlocked_v1",
+  UNLOCKED_BOOKS: "hp_reader_unlocked_books_v1"
 };
 
-// Deterministic hash of the secret Book 2 passcode
-const BOOK2_PASSCODE_HASH = "3399f40c487f";
+// Fallback passcode hash for Book 2 if catalog/data omits passcodeHash
+const DEFAULT_BOOK2_PASSCODE_HASH = "3399f40c487f";
 
 const FONT_STACKS = {
   crimson: "'Crimson Pro', Georgia, serif",
@@ -37,15 +30,17 @@ const FONT_STACKS = {
 
 // Application Runtime State
 const App = {
-  data: window.BOOKS_DATA || { books: [] },
+  data: window.BOOKS_DATA || { universes: {}, books: [] },
   view: "library", // 'library' | 'reader'
-  activeBookId: "book-1",
+  selectedUniverse: "all",
+  activeBookId: (window.BOOKS_DATA?.books?.[0]?.id) || "book-1",
   activeChapterNum: 1,
-  tocBookId: "book-1",
+  tocBookId: (window.BOOKS_DATA?.books?.[0]?.id) || "book-1",
   searchScope: "all",
   pageIndex: 0,
   totalPages: 1,
-  book2Unlocked: false,
+  unlockedBooks: {},
+  pendingUnlockBookId: null,
   pendingUnlockCallback: null,
 
   prefs: {
@@ -74,12 +69,11 @@ const App = {
     lastBookId: null,
     lastChapterNum: 1,
     lastReadAt: null,
-    // Map of "book-1:1" -> { scrollPct: 0..1, completed: bool }
+    // Map of "<bookId>:<chapterNum>" -> { scrollPct: 0..1, completed: bool }
     chapters: {}
   },
 
-  bookmarks: [],
-  customTitles: null
+  bookmarks: []
 };
 
 /* ============================================================================
@@ -87,13 +81,13 @@ const App = {
    ============================================================================ */
 document.addEventListener("DOMContentLoaded", () => {
   loadSavedData();
-  applyCustomTitles();
+  applySiteBranding();
   applyPreferences();
   initTtsVoices();
   bindEvents();
   renderLibrary();
 
-  // Check URL hash for direct chapter link (#book-1/chapter-5)
+  // Check URL hash for direct chapter link (#<bookId>/chapter-5)
   handleHashNavigation();
   window.addEventListener("hashchange", handleHashNavigation);
 
@@ -113,12 +107,17 @@ function loadSavedData() {
     const savedBookmarks = localStorage.getItem(STORAGE_KEYS.BOOKMARKS);
     if (savedBookmarks) App.bookmarks = JSON.parse(savedBookmarks);
 
-    const savedTitles = localStorage.getItem(STORAGE_KEYS.TITLES);
-    if (savedTitles) App.customTitles = JSON.parse(savedTitles);
+    const savedUnlockedMap = localStorage.getItem(STORAGE_KEYS.UNLOCKED_BOOKS);
+    if (savedUnlockedMap) {
+      App.unlockedBooks = JSON.parse(savedUnlockedMap) || {};
+    }
 
-    const savedUnlock = localStorage.getItem(STORAGE_KEYS.BOOK2_UNLOCKED);
-    if (savedUnlock === BOOK2_PASSCODE_HASH) {
-      App.book2Unlocked = true;
+    // Preserve legacy Book 2 unlock key seamlessly
+    const legacyBook2Unlock = localStorage.getItem(STORAGE_KEYS.BOOK2_UNLOCKED);
+    const book2 = getBook("book-2");
+    const expectedBook2Hash = book2?.passcodeHash || DEFAULT_BOOK2_PASSCODE_HASH;
+    if (legacyBook2Unlock === expectedBook2Hash && !App.unlockedBooks["book-2"]) {
+      App.unlockedBooks["book-2"] = legacyBook2Unlock;
     }
   } catch (err) {
     console.warn("Could not read localStorage:", err);
@@ -138,14 +137,38 @@ function hashPasscode(str) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 
-function isBookLocked(bookId) {
-  return bookId === "book-2" && !App.book2Unlocked;
+function getBookPasscodeHash(book) {
+  if (!book) return null;
+  if (book.passcodeHash) return book.passcodeHash;
+  if (book.id === "book-2" || book.locked) return DEFAULT_BOOK2_PASSCODE_HASH;
+  return null;
 }
 
-function promptUnlockBook2(onUnlocked) {
+function hasPasscodeLock(book) {
+  return !!(book && (book.locked || book.passcodeHash || book.id === "book-2"));
+}
+
+function isBookLocked(bookId) {
+  const book = getBook(bookId);
+  if (!hasPasscodeLock(book)) return false;
+  const expectedHash = getBookPasscodeHash(book);
+  return App.unlockedBooks[bookId] !== expectedHash;
+}
+
+function promptUnlockBook(bookId, onUnlocked) {
+  const book = getBook(bookId);
+  if (!book) return;
+  App.pendingUnlockBookId = book.id;
   App.pendingUnlockCallback = onUnlocked || null;
+
+  const shortTitle = getBookShortLabel(book);
+  document.getElementById("passcode-modal-title").textContent = `🔒 Restricted Section — ${shortTitle}`;
+  document.getElementById("passcode-modal-subtitle").textContent =
+    `Enter the author’s access code to unlock ${book.title}`;
+  document.getElementById("btn-submit-passcode").textContent = `Unlock ${shortTitle}`;
+
   const modal = document.getElementById("passcode-modal");
-  const input = document.getElementById("input-book2-passcode");
+  const input = document.getElementById("input-book-passcode");
   const errEl = document.getElementById("passcode-error-msg");
   errEl.classList.add("hidden");
   input.value = "";
@@ -155,20 +178,26 @@ function promptUnlockBook2(onUnlocked) {
 
 function closePasscodeModal() {
   document.getElementById("passcode-modal").classList.add("hidden");
+  App.pendingUnlockBookId = null;
   App.pendingUnlockCallback = null;
 }
 
-function lockBook2() {
-  App.book2Unlocked = false;
+function lockBook(bookId) {
+  const book = getBook(bookId);
+  delete App.unlockedBooks[bookId];
   try {
-    localStorage.removeItem(STORAGE_KEYS.BOOK2_UNLOCKED);
+    localStorage.setItem(STORAGE_KEYS.UNLOCKED_BOOKS, JSON.stringify(App.unlockedBooks));
+    if (bookId === "book-2") {
+      localStorage.removeItem(STORAGE_KEYS.BOOK2_UNLOCKED);
+    }
   } catch (e) {}
-  if (App.view === "reader" && App.activeBookId === "book-2") {
+
+  if (App.view === "reader" && App.activeBookId === bookId) {
     showLibraryView();
   } else {
     renderLibrary();
   }
-  showToast("Book 2 is now locked");
+  showToast(`${book ? getBookShortLabel(book) : "Story"} is now locked`);
 }
 
 function saveProgress() {
@@ -190,21 +219,14 @@ function saveBookmarks() {
   } catch (e) {}
 }
 
-function applyCustomTitles() {
-  const t = App.customTitles || DEFAULT_TITLES;
-  App.data.seriesTitle = t.seriesTitle || DEFAULT_TITLES.seriesTitle;
-  App.data.seriesSubtitle = t.seriesSubtitle || DEFAULT_TITLES.seriesSubtitle;
+function applySiteBranding() {
+  const siteTitle = App.data.siteTitle || App.data.seriesTitle || DEFAULT_SITE_CONFIG.siteTitle;
+  const siteSubtitle = App.data.siteSubtitle || App.data.seriesSubtitle || DEFAULT_SITE_CONFIG.siteSubtitle;
 
-  for (const book of App.data.books) {
-    if (t[book.id]) {
-      book.title = t[book.id].title || DEFAULT_TITLES[book.id].title;
-      book.subtitle = t[book.id].subtitle || DEFAULT_TITLES[book.id].subtitle;
-    }
-  }
-
-  document.getElementById("header-series-title").textContent = App.data.seriesTitle;
-  document.getElementById("library-series-title").textContent = App.data.seriesTitle;
-  document.getElementById("library-series-subtitle").textContent = App.data.seriesSubtitle;
+  document.title = `${siteTitle} — Fan Fiction Reader`;
+  document.getElementById("header-series-title").textContent = siteTitle;
+  document.getElementById("library-series-title").textContent = siteTitle;
+  document.getElementById("library-series-subtitle").textContent = siteSubtitle;
 }
 
 /* ============================================================================
@@ -412,19 +434,74 @@ async function extractDocumentXmlFromZip(arrayBuffer) {
 /* ============================================================================
    3. LIBRARY VIEW RENDERING
    ============================================================================ */
+function renderUniverseFilterBar(books) {
+  const bar = document.getElementById("universe-filter-bar");
+  if (!bar) return;
+
+  const universesMap = App.data.universes || {};
+  const keys = new Set(Object.keys(universesMap));
+  books.forEach((b) => keys.add(b.universe || "other"));
+
+  const pills = [
+    {
+      key: "all",
+      label: "All Stories",
+      icon: "✦",
+      count: books.length
+    }
+  ];
+
+  keys.forEach((uKey) => {
+    const uMeta = getUniverseMeta(uKey);
+    const count = books.filter((b) => (b.universe || "other") === uKey).length;
+    pills.push({
+      key: uKey,
+      label: uMeta.name,
+      icon: uMeta.icon || "📖",
+      count
+    });
+  });
+
+  bar.innerHTML = "";
+  pills.forEach((p) => {
+    const btn = document.createElement("button");
+    btn.className = `universe-tab-pill${App.selectedUniverse === p.key ? " active" : ""}`;
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", App.selectedUniverse === p.key ? "true" : "false");
+    btn.innerHTML = `
+      <span>${escapeHtml(p.icon)}</span>
+      <span>${escapeHtml(p.label)}</span>
+      <span class="universe-tab-count">${p.count}</span>
+    `;
+    btn.addEventListener("click", () => {
+      App.selectedUniverse = p.key;
+      renderLibrary();
+    });
+    bar.appendChild(btn);
+  });
+}
+
 function renderLibrary() {
   const books = App.data.books || [];
   const totalChapters = books.reduce((acc, b) => acc + b.chapters.length, 0);
   const totalWords = books.reduce((acc, b) => acc + (b.wordCount || 0), 0);
 
   document.getElementById("sync-status-text").textContent =
-    `${books.length} Books Loaded • ${totalChapters.toLocaleString()} Chapters • ${totalWords.toLocaleString()} Words`;
+    `${books.length} ${books.length === 1 ? "Story" : "Stories"} Loaded • ${totalChapters.toLocaleString()} Chapters • ${totalWords.toLocaleString()} Words`;
+
+  // Restore clean library header context
+  if (App.view === "library") {
+    const siteSubtitle = App.data.siteSubtitle || DEFAULT_SITE_CONFIG.siteSubtitle;
+    document.getElementById("header-context-subtitle").textContent = siteSubtitle;
+  }
+
+  renderUniverseFilterBar(books);
 
   // Render Continue Reading Card (hide if last read book is locked)
   const continueCard = document.getElementById("continue-reading-card");
   if (App.progress.lastBookId && !isBookLocked(App.progress.lastBookId)) {
     const lastBook = getBook(App.progress.lastBookId) || books[0];
-    const lastChap = getChapter(lastBook.id, App.progress.lastChapterNum) || lastBook.chapters[0];
+    const lastChap = lastBook ? (getChapter(lastBook.id, App.progress.lastChapterNum) || lastBook.chapters[0]) : null;
     if (lastBook && lastChap) {
       continueCard.classList.remove("hidden");
       document.getElementById("continue-book-title").textContent = lastBook.title;
@@ -434,17 +511,44 @@ function renderLibrary() {
         `Chapter ${lastChap.num} of ${lastBook.chapters.length}`;
       document.getElementById("continue-last-read").textContent =
         formatRelativeTime(App.progress.lastReadAt);
+    } else {
+      continueCard.classList.add("hidden");
     }
   } else {
     continueCard.classList.add("hidden");
   }
 
+  // Filter Books by Selected Universe
+  const filteredBooks = App.selectedUniverse === "all"
+    ? books
+    : books.filter((b) => (b.universe || "other") === App.selectedUniverse);
+
   // Render Bookshelf Cards
   const grid = document.getElementById("bookshelf-grid");
   grid.innerHTML = "";
 
-  books.forEach((book, idx) => {
+  if (filteredBooks.length === 0) {
+    const uMeta = getUniverseMeta(App.selectedUniverse);
+    const empty = document.createElement("div");
+    empty.className = "empty-universe-card";
+    empty.innerHTML = `
+      <div class="empty-universe-icon">${escapeHtml(uMeta.icon || "📖")}</div>
+      <h3>No ${escapeHtml(uMeta.name)} Stories Yet</h3>
+      <p>
+        Add any <code>.docx</code> manuscript under <code>stories/${escapeHtml(App.selectedUniverse)}/</code>
+        and register it in <code>catalog.json</code> (or push to GitHub) to publish it here automatically — or click
+        <strong>Load / Preview .docx File</strong> below to read locally right away.
+      </p>
+    `;
+    grid.appendChild(empty);
+    updateBookmarkBadges();
+    return;
+  }
+
+  filteredBooks.forEach((book, idx) => {
     const locked = isBookLocked(book.id);
+    const canRelock = hasPasscodeLock(book);
+    const uMeta = getUniverseMeta(book.universe);
     const completedCount = getCompletedChaptersCount(book.id);
     const pct = book.chapters.length > 0
       ? Math.round((completedCount / book.chapters.length) * 100)
@@ -458,18 +562,24 @@ function renderLibrary() {
     const card = document.createElement("article");
     card.className = "book-card";
     const isWip = (book.badge || "").toLowerCase().includes("progress") || (book.badge || "").toLowerCase().includes("wip");
+    const coverTheme = book.coverTheme || uMeta.coverTheme || `cover-${book.id}`;
+    const volumeLabel = book.volumeLabel || `STORY ${idx + 1}`;
+    const emblem = book.emblem || uMeta.icon || "📖";
+    const spineTitle = book.title.replace(/^Book \d+:\s*/i, "");
+    const shortLabel = getBookShortLabel(book);
 
     if (locked) {
       card.innerHTML = `
         <div>
           <div class="book-card-top">
-            <div class="book-cover-art cover-${book.id}" aria-hidden="true">
-              <span class="cover-volume">VOLUME ${idx === 0 ? "I" : "II"}</span>
+            <div class="book-cover-art ${escapeHtml(coverTheme)}" aria-hidden="true">
+              <span class="cover-volume">${escapeHtml(volumeLabel)}</span>
               <span class="cover-emblem">🔒</span>
-              <span class="cover-mini-title">${escapeHtml(book.title.replace(/^Book \d+:\s*/i, ""))}</span>
+              <span class="cover-mini-title">${escapeHtml(spineTitle)}</span>
             </div>
             <div class="book-info-col">
               <div class="book-badge-row">
+                <span class="universe-badge">${escapeHtml(uMeta.icon)} ${escapeHtml(uMeta.name)}</span>
                 <span class="status-badge badge-locked">🔒 Author Access Only</span>
                 <span class="status-badge ${isWip ? "badge-wip" : "badge-complete"}">${escapeHtml(book.badge || "WIP")}</span>
               </div>
@@ -491,27 +601,28 @@ function renderLibrary() {
             <div class="progress-fill-mini" style="width: 0%"></div>
           </div>
           <div class="book-card-actions">
-            <button class="primary-gold-btn btn-unlock-book" data-book-id="${book.id}" data-chap="${resumeChapNum}">
-              <span>🔒 Unlock Book 2</span>
+            <button class="primary-gold-btn btn-unlock-book" data-book-id="${escapeHtml(book.id)}" data-chap="${resumeChapNum}">
+              <span>🔒 Unlock ${escapeHtml(shortLabel)}</span>
             </button>
           </div>
         </div>
       `;
     } else {
-      const lockAgainBtn = book.id === "book-2"
-        ? `<button class="lock-toggle-btn btn-relock-book2" title="Lock Book 2 again">🔒 Lock</button>`
+      const lockAgainBtn = canRelock
+        ? `<button class="lock-toggle-btn btn-relock-book" data-book-id="${escapeHtml(book.id)}" title="Lock ${escapeHtml(shortLabel)} again">🔒 Lock</button>`
         : "";
       card.innerHTML = `
         <div>
           <div class="book-card-top">
-            <div class="book-cover-art cover-${book.id}" aria-hidden="true">
-              <span class="cover-volume">VOLUME ${idx === 0 ? "I" : "II"}</span>
-              <span class="cover-emblem">${idx === 0 ? "⚡" : "🦅"}</span>
-              <span class="cover-mini-title">${escapeHtml(book.title.replace(/^Book \d+:\s*/i, ""))}</span>
+            <div class="book-cover-art ${escapeHtml(coverTheme)}" aria-hidden="true">
+              <span class="cover-volume">${escapeHtml(volumeLabel)}</span>
+              <span class="cover-emblem">${escapeHtml(emblem)}</span>
+              <span class="cover-mini-title">${escapeHtml(spineTitle)}</span>
             </div>
             <div class="book-info-col">
               <div class="book-badge-row">
-                <span class="status-badge ${isWip ? "badge-wip" : "badge-complete"}">${escapeHtml(book.badge || "Book")}</span>
+                <span class="universe-badge">${escapeHtml(uMeta.icon)} ${escapeHtml(uMeta.name)}</span>
+                <span class="status-badge ${isWip ? "badge-wip" : "badge-complete"}">${escapeHtml(book.badge || "Story")}</span>
                 <span class="stat-item">${book.chapters.length} Chapters</span>
                 ${lockAgainBtn}
               </div>
@@ -534,10 +645,10 @@ function renderLibrary() {
             <div class="progress-fill-mini" style="width: ${pct}%"></div>
           </div>
           <div class="book-card-actions">
-            <button class="primary-gold-btn btn-open-book" data-book-id="${book.id}" data-chap="${resumeChapNum}">
+            <button class="primary-gold-btn btn-open-book" data-book-id="${escapeHtml(book.id)}" data-chap="${resumeChapNum}">
               <span>${hasStarted ? `Continue (Ch. ${resumeChapNum})` : "Start Reading"}</span>
             </button>
-            <button class="secondary-btn btn-browse-toc" data-book-id="${book.id}">
+            <button class="secondary-btn btn-browse-toc" data-book-id="${escapeHtml(book.id)}">
               Chapters
             </button>
           </div>
@@ -550,17 +661,18 @@ function renderLibrary() {
   // Bind dynamic card buttons
   grid.querySelectorAll(".btn-unlock-book").forEach((btn) => {
     btn.addEventListener("click", () => {
+      const targetBookId = btn.dataset.bookId;
       const chap = parseInt(btn.dataset.chap, 10) || 1;
-      promptUnlockBook2(() => {
+      promptUnlockBook(targetBookId, () => {
         renderLibrary();
-        openReader("book-2", chap);
+        openReader(targetBookId, chap);
       });
     });
   });
 
-  grid.querySelectorAll(".btn-relock-book2").forEach((btn) => {
+  grid.querySelectorAll(".btn-relock-book").forEach((btn) => {
     btn.addEventListener("click", () => {
-      lockBook2();
+      lockBook(btn.dataset.bookId);
     });
   });
 
@@ -613,7 +725,7 @@ function openReader(bookId, chapterNum, targetParagraphIndex = null, highlightTe
   const book = getBook(bookId);
   if (!book) return;
   if (isBookLocked(book.id)) {
-    promptUnlockBook2(() => {
+    promptUnlockBook(book.id, () => {
       renderLibrary();
       openReader(bookId, chapterNum, targetParagraphIndex, highlightTerm);
     });
@@ -681,26 +793,65 @@ function showLibraryView() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function renderBookSwitcherPills(activeBook) {
+  const container = document.getElementById("book-switcher-pills");
+  if (!container) return;
+
+  const books = App.data.books || [];
+  let relatedBooks = books.filter((b) =>
+    activeBook.series
+      ? b.series === activeBook.series
+      : b.id === activeBook.id
+  );
+  if (relatedBooks.length === 0) relatedBooks = [activeBook];
+
+  container.innerHTML = "";
+  relatedBooks.forEach((b) => {
+    const btn = document.createElement("button");
+    btn.className = `book-pill${b.id === activeBook.id ? " active" : ""}`;
+    btn.dataset.bookId = b.id;
+    btn.setAttribute("role", "tab");
+    btn.textContent = getBookShortLabel(b) + (isBookLocked(b.id) ? " 🔒" : "");
+    btn.addEventListener("click", () => {
+      if (b.id === App.activeBookId) return;
+      openReader(b.id, getBookResumeChapter(b.id));
+    });
+    container.appendChild(btn);
+  });
+}
+
 function renderChapter(bookId, chapterNum, restorePosition = true, targetParaIdx = null, highlightTerm = null) {
   const book = getBook(bookId);
   const chapter = getChapter(bookId, chapterNum);
   if (!book || !chapter) return;
 
-  // Update Header Pills
-  document.querySelectorAll(".book-pill").forEach((pill) => {
-    pill.classList.toggle("active", pill.dataset.bookId === book.id);
-  });
+  const uMeta = getUniverseMeta(book.universe);
+  const shortLabel = getBookShortLabel(book);
+
+  // Update Header Pills & Branding Context
+  renderBookSwitcherPills(book);
   document.getElementById("current-chapter-pill-label").textContent =
     `Ch. ${chapter.num}: ${chapter.title}`;
-  document.getElementById("header-context-subtitle").textContent = book.title;
+  document.getElementById("header-context-subtitle").textContent =
+    `${uMeta.icon} ${uMeta.name} • ${book.title}`;
 
-  // Update Chapter Header
-  document.getElementById("chapter-book-eyebrow").textContent = book.title.toUpperCase();
+  // Update Chapter Header & Universe Ornament / Disclaimer
+  document.getElementById("chapter-book-eyebrow").textContent =
+    `${uMeta.name.toUpperCase()} • ${book.title.toUpperCase()}`;
   document.getElementById("chapter-number-badge").textContent = `CHAPTER ${chapter.num}`;
   document.getElementById("chapter-title").textContent = chapter.title;
   document.getElementById("chapter-word-count").textContent = `${(chapter.wordCount || 0).toLocaleString()} words`;
   const readMins = Math.max(1, Math.round((chapter.wordCount || 0) / 225));
   document.getElementById("chapter-read-time").textContent = `${readMins} min read`;
+
+  const ornamentEl = document.getElementById("chapter-ornament");
+  if (ornamentEl) {
+    ornamentEl.textContent = `─── ✦ ${book.emblem || uMeta.icon || "❖"} ✦ ───`;
+  }
+  const disclaimerEl = document.getElementById("chapter-disclaimer-note");
+  if (disclaimerEl) {
+    disclaimerEl.textContent = uMeta.disclaimer || DEFAULT_SITE_CONFIG.defaultDisclaimer;
+  }
 
   // Render Paragraphs with automatic Scene Subheading detection & Drop Cap
   const contentEl = document.getElementById("chapter-content");
@@ -747,39 +898,43 @@ function renderChapter(bookId, chapterNum, restorePosition = true, targetParaIdx
   // Update Prev / Next Chapter Buttons
   const prevChap = getChapter(book.id, chapter.num - 1);
   const nextChap = getChapter(book.id, chapter.num + 1);
+  const prevBookInSeries = !prevChap ? getAdjacentBookInSeries(book, -1) : null;
+  const nextBookInSeries = !nextChap ? getAdjacentBookInSeries(book, 1) : null;
   const btnPrev = document.getElementById("btn-prev-chapter");
   const btnNext = document.getElementById("btn-next-chapter");
 
   if (prevChap) {
     btnPrev.disabled = false;
     document.getElementById("prev-chapter-title").textContent = `Ch. ${prevChap.num}: ${prevChap.title}`;
-  } else if (book.id === "book-2") {
-    const b1 = getBook("book-1");
-    const lastB1 = b1.chapters[b1.chapters.length - 1];
+  } else if (prevBookInSeries && prevBookInSeries.chapters.length > 0) {
+    const lastPrevChap = prevBookInSeries.chapters[prevBookInSeries.chapters.length - 1];
     btnPrev.disabled = false;
-    document.getElementById("prev-chapter-title").textContent = `Book 1, Ch. ${lastB1.num}: ${lastB1.title}`;
+    document.getElementById("prev-chapter-title").textContent =
+      `${getBookShortLabel(prevBookInSeries)}, Ch. ${lastPrevChap.num}: ${lastPrevChap.title}`;
   } else {
     btnPrev.disabled = true;
-    document.getElementById("prev-chapter-title").textContent = "Beginning of Book 1";
+    document.getElementById("prev-chapter-title").textContent = `Beginning of ${shortLabel}`;
   }
 
   if (nextChap) {
     btnNext.disabled = false;
     document.getElementById("next-chapter-title").textContent = `Ch. ${nextChap.num}: ${nextChap.title}`;
-  } else if (book.id === "book-1") {
-    const b2 = getBook("book-2");
-    const firstB2 = b2.chapters[0];
+  } else if (nextBookInSeries && nextBookInSeries.chapters.length > 0) {
+    const firstNextChap = nextBookInSeries.chapters[0];
     btnNext.disabled = false;
-    document.getElementById("next-chapter-title").textContent = `Start Book 2: Ch. 1 — ${firstB2.title}`;
+    document.getElementById("next-chapter-title").textContent =
+      `Start ${getBookShortLabel(nextBookInSeries)}: Ch. 1 — ${firstNextChap.title}`;
   } else {
     btnNext.disabled = true;
-    document.getElementById("next-chapter-title").textContent = "End of Available Chapters (WIP)";
+    const isWip = (book.badge || "").toLowerCase().includes("progress") || (book.badge || "").toLowerCase().includes("wip");
+    document.getElementById("next-chapter-title").textContent =
+      isWip ? "End of Available Chapters (WIP)" : "End of Story";
   }
 
   updateChapterCompletionUI();
   updateBookmarkButtonState();
   document.getElementById("bottom-book-chapter").textContent =
-    `${book.id === "book-1" ? "Book 1" : "Book 2"} • Ch. ${chapter.num} of ${book.chapters.length}`;
+    `${shortLabel} • Ch. ${chapter.num} of ${book.chapters.length}`;
 
   // Apply Scroll vs Paginated Mode positioning
   applyReadingModeLayout(restorePosition, targetParaIdx);
@@ -907,11 +1062,12 @@ function navigateAdjacentChapter(dir) {
 
   if (targetChap) {
     openReader(book.id, targetChap.num, null);
-  } else if (dir > 0 && book.id === "book-1") {
-    openReader("book-2", 1, null);
-  } else if (dir < 0 && book.id === "book-2") {
-    const b1 = getBook("book-1");
-    openReader("book-1", b1.chapters.length, null);
+  } else {
+    const adjacentBook = getAdjacentBookInSeries(book, dir);
+    if (adjacentBook && adjacentBook.chapters.length > 0) {
+      const nextChapNum = dir > 0 ? 1 : adjacentBook.chapters[adjacentBook.chapters.length - 1].num;
+      openReader(adjacentBook.id, nextChapNum, null);
+    }
   }
 }
 
@@ -1009,7 +1165,7 @@ function toggleBookmarkCurrentPosition() {
   saveBookmarks();
   updateBookmarkButtonState();
   renderBookmarksList();
-  showToast(`Bookmarked ${book.id === "book-1" ? "Book 1" : "Book 2"}, Chapter ${chapter.num}`);
+  showToast(`Bookmarked ${getBookShortLabel(book)}, Chapter ${chapter.num}`);
 }
 
 function getCurrentVisibleSnippet(chapter) {
@@ -1055,11 +1211,13 @@ function renderBookmarksList() {
 
   listEl.innerHTML = "";
   App.bookmarks.forEach((bm) => {
+    const bmBook = getBook(bm.bookId);
+    const bmLabel = bmBook ? getBookShortLabel(bmBook).toUpperCase() : bm.bookId.toUpperCase();
     const item = document.createElement("div");
     item.className = "bookmark-card";
     item.innerHTML = `
       <div class="bookmark-top">
-        <span class="bookmark-book-chap">${bm.bookId === "book-1" ? "BOOK 1" : "BOOK 2"} • CHAPTER ${bm.chapterNum}</span>
+        <span class="bookmark-book-chap">${escapeHtml(bmLabel)} • CHAPTER ${bm.chapterNum}</span>
         <button class="bookmark-del-btn" data-id="${bm.id}" title="Delete Bookmark">✕</button>
       </div>
       <div class="bookmark-chap-title">${escapeHtml(bm.chapterTitle)}</div>
@@ -1096,7 +1254,16 @@ function renderBookmarksList() {
    ============================================================================ */
 function openTocDrawer() {
   if (isBookLocked(App.tocBookId)) {
-    App.tocBookId = "book-1";
+    const firstUnlocked = (App.data.books || []).find((b) => !isBookLocked(b.id));
+    if (firstUnlocked) {
+      App.tocBookId = firstUnlocked.id;
+    } else {
+      promptUnlockBook(App.tocBookId, () => {
+        renderLibrary();
+        openTocDrawer();
+      });
+      return;
+    }
   }
   closeAllDrawers();
   document.getElementById("drawer-backdrop").classList.remove("hidden");
@@ -1111,17 +1278,33 @@ function openTocDrawer() {
 }
 
 function renderTocList() {
-  const book = getBook(App.tocBookId) || App.data.books[0];
+  const books = App.data.books || [];
+  const book = getBook(App.tocBookId) || books.find((b) => !isBookLocked(b.id)) || books[0];
   if (!book) return;
 
-  // Update tabs
-  document.querySelectorAll(".toc-book-tab").forEach((tab) => {
-    const b = getBook(tab.dataset.bookId);
-    if (b) {
-      const lockedSuffix = isBookLocked(b.id) ? " 🔒" : ` (${b.chapters.length})`;
-      tab.textContent = `${b.id === "book-1" ? "Book 1" : "Book 2"}${lockedSuffix}`;
-    }
-    tab.classList.toggle("active", tab.dataset.bookId === book.id);
+  // Render dynamic TOC book tabs
+  const tabsContainer = document.getElementById("toc-book-tabs");
+  tabsContainer.innerHTML = "";
+  books.forEach((b) => {
+    const tab = document.createElement("button");
+    tab.className = `toc-book-tab${b.id === book.id ? " active" : ""}`;
+    tab.dataset.bookId = b.id;
+    const lockedSuffix = isBookLocked(b.id) ? " 🔒" : ` (${b.chapters.length})`;
+    tab.textContent = `${getBookShortLabel(b)}${lockedSuffix}`;
+    tab.addEventListener("click", () => {
+      if (isBookLocked(b.id)) {
+        closeAllDrawers();
+        promptUnlockBook(b.id, () => {
+          App.tocBookId = b.id;
+          renderLibrary();
+          openTocDrawer();
+        });
+        return;
+      }
+      App.tocBookId = b.id;
+      renderTocList();
+    });
+    tabsContainer.appendChild(tab);
   });
 
   const completedCount = getCompletedChaptersCount(book.id);
@@ -1171,12 +1354,57 @@ function renderTocList() {
 }
 
 /* ============================================================================
-   8. FULL-TEXT SEARCH ACROSS BOTH BOOKS
+   8. FULL-TEXT SEARCH ACROSS ALL STORIES
    ============================================================================ */
+function renderSearchScopePills() {
+  const container = document.getElementById("search-scope-pills");
+  if (!container) return;
+
+  const books = App.data.books || [];
+  container.innerHTML = "";
+
+  const allPill = document.createElement("button");
+  allPill.className = `scope-pill${App.searchScope === "all" ? " active" : ""}`;
+  allPill.dataset.scope = "all";
+  allPill.textContent = "All Stories";
+  container.appendChild(allPill);
+
+  books.forEach((b) => {
+    const pill = document.createElement("button");
+    pill.className = `scope-pill${App.searchScope === b.id ? " active" : ""}`;
+    pill.dataset.scope = b.id;
+    pill.textContent = `${getBookShortLabel(b)}${isBookLocked(b.id) ? " 🔒" : ""}`;
+    container.appendChild(pill);
+  });
+
+  container.querySelectorAll(".scope-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      const scope = pill.dataset.scope;
+      if (scope !== "all" && isBookLocked(scope)) {
+        closeSearchModal();
+        promptUnlockBook(scope, () => {
+          App.searchScope = scope;
+          renderLibrary();
+          openSearchModal();
+          executeFullTextSearch();
+        });
+        return;
+      }
+      App.searchScope = scope;
+      container.querySelectorAll(".scope-pill").forEach((p) =>
+        p.classList.toggle("active", p.dataset.scope === App.searchScope)
+      );
+      executeFullTextSearch();
+    });
+  });
+}
+
 function openSearchModal() {
   closeAllDrawers();
+  renderSearchScopePills();
   const modal = document.getElementById("search-modal");
   modal.classList.remove("hidden");
+  executeFullTextSearch();
   const input = document.getElementById("global-search-input");
   input.focus();
   input.select();
@@ -1193,7 +1421,10 @@ function executeFullTextSearch() {
 
   if (query.length < 2) {
     resultsEl.innerHTML = "";
-    statsEl.textContent = "Type at least 2 characters to search across 253,060 words";
+    const searchableWords = (App.data.books || [])
+      .filter((b) => !isBookLocked(b.id) && (App.searchScope === "all" || App.searchScope === b.id))
+      .reduce((acc, b) => acc + (b.wordCount || 0), 0);
+    statsEl.textContent = `Type at least 2 characters to search across ${searchableWords.toLocaleString()} words`;
     return;
   }
 
@@ -1205,12 +1436,13 @@ function executeFullTextSearch() {
     if (isBookLocked(book.id)) continue;
     if (App.searchScope !== "all" && App.searchScope !== book.id) continue;
 
+    const bookLabel = getBookShortLabel(book);
     for (const ch of book.chapters) {
       // Check chapter title match too
       if (ch.title.toLowerCase().includes(qLower)) {
         matches.push({
           bookId: book.id,
-          bookLabel: book.id === "book-1" ? "Book 1" : "Book 2",
+          bookLabel,
           chapterNum: ch.num,
           chapterTitle: ch.title,
           paraIdx: 0,
@@ -1230,7 +1462,7 @@ function executeFullTextSearch() {
 
           matches.push({
             bookId: book.id,
-            bookLabel: book.id === "book-1" ? "Book 1" : "Book 2",
+            bookLabel,
             chapterNum: ch.num,
             chapterTitle: ch.title,
             paraIdx: pIdx,
@@ -1253,7 +1485,7 @@ function executeFullTextSearch() {
     const item = document.createElement("div");
     item.className = "search-result-item";
     item.innerHTML = `
-      <div class="search-res-meta">${m.bookLabel} • Chapter ${m.chapterNum}: ${escapeHtml(m.chapterTitle)}</div>
+      <div class="search-res-meta">${escapeHtml(m.bookLabel)} • Chapter ${m.chapterNum}: ${escapeHtml(m.chapterTitle)}</div>
       <div class="search-res-snippet">${m.snippetHtml}</div>
     `;
     item.addEventListener("click", () => {
@@ -1454,9 +1686,10 @@ function speakCurrentParagraph(token, includeChapterHeader = false) {
     markChapterCompleted(App.activeBookId, App.activeChapterNum, true);
     const book = getBook(App.activeBookId);
     const hasNextInBook = !!getChapter(App.activeBookId, App.activeChapterNum + 1);
-    const hasBook2 = App.activeBookId === "book-1" && getBook("book-2")?.chapters.length > 0;
+    const nextInSeries = getAdjacentBookInSeries(book, 1);
+    const hasNextBook = !!(nextInSeries && nextInSeries.chapters.length > 0 && !isBookLocked(nextInSeries.id));
 
-    if (hasNextInBook || hasBook2) {
+    if (hasNextInBook || hasNextBook) {
       showToast("Chapter finished — continuing Read Aloud to next chapter");
       navigateAdjacentChapter(1);
     } else {
@@ -1635,19 +1868,9 @@ function bindEvents() {
   document.getElementById("btn-home").addEventListener("click", showLibraryView);
   document.getElementById("brand-logo").addEventListener("click", showLibraryView);
 
-  // Book Switcher Pills in Reader Header
-  document.querySelectorAll(".book-pill").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      const targetBookId = pill.dataset.bookId;
-      if (targetBookId === App.activeBookId) return;
-      const targetChap = getBookResumeChapter(targetBookId);
-      openReader(targetBookId, targetChap);
-    });
-  });
-
   // Continue Reading Hero Button
   document.getElementById("btn-resume-reading").addEventListener("click", () => {
-    const bookId = App.progress.lastBookId || "book-1";
+    const bookId = App.progress.lastBookId || App.data.books?.[0]?.id || "book-1";
     const chapNum = App.progress.lastChapterNum || 1;
     openReader(bookId, chapNum);
   });
@@ -1715,23 +1938,7 @@ function bindEvents() {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   });
 
-  // TOC Tabs & Filter
-  document.querySelectorAll(".toc-book-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const targetBookId = tab.dataset.bookId;
-      if (isBookLocked(targetBookId)) {
-        closeAllDrawers();
-        promptUnlockBook2(() => {
-          App.tocBookId = targetBookId;
-          renderLibrary();
-          openTocDrawer();
-        });
-        return;
-      }
-      App.tocBookId = targetBookId;
-      renderTocList();
-    });
-  });
+  // TOC Filter (Book tabs are bound dynamically in renderTocList)
   document.getElementById("toc-search-input").addEventListener("input", renderTocList);
 
   // Chapter Completion & Prev/Next
@@ -1856,30 +2063,7 @@ function bindEvents() {
     searchTimer = setTimeout(executeFullTextSearch, 140);
   });
 
-  document.querySelectorAll(".scope-pill").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      if (pill.dataset.scope === "book-2" && isBookLocked("book-2")) {
-        closeSearchModal();
-        promptUnlockBook2(() => {
-          App.searchScope = "book-2";
-          document.querySelectorAll(".scope-pill").forEach((p) =>
-            p.classList.toggle("active", p.dataset.scope === App.searchScope)
-          );
-          renderLibrary();
-          openSearchModal();
-          executeFullTextSearch();
-        });
-        return;
-      }
-      App.searchScope = pill.dataset.scope;
-      document.querySelectorAll(".scope-pill").forEach((p) =>
-        p.classList.toggle("active", p.dataset.scope === App.searchScope)
-      );
-      executeFullTextSearch();
-    });
-  });
-
-  // Book 2 Passcode Modal Events
+  // Passcode Unlock Modal Events
   document.getElementById("btn-close-passcode").addEventListener("click", closePasscodeModal);
   document.getElementById("btn-cancel-passcode").addEventListener("click", closePasscodeModal);
   document.getElementById("passcode-modal").addEventListener("click", (e) => {
@@ -1888,18 +2072,24 @@ function bindEvents() {
 
   document.getElementById("passcode-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const input = document.getElementById("input-book2-passcode");
+    const targetBookId = App.pendingUnlockBookId || "book-2";
+    const targetBook = getBook(targetBookId);
+    const expectedHash = getBookPasscodeHash(targetBook);
+    const input = document.getElementById("input-book-passcode");
     const errEl = document.getElementById("passcode-error-msg");
     const enteredHash = hashPasscode(input.value);
 
-    if (enteredHash === BOOK2_PASSCODE_HASH) {
-      App.book2Unlocked = true;
+    if (expectedHash && enteredHash === expectedHash) {
+      App.unlockedBooks[targetBookId] = expectedHash;
       try {
-        localStorage.setItem(STORAGE_KEYS.BOOK2_UNLOCKED, BOOK2_PASSCODE_HASH);
+        localStorage.setItem(STORAGE_KEYS.UNLOCKED_BOOKS, JSON.stringify(App.unlockedBooks));
+        if (targetBookId === "book-2") {
+          localStorage.setItem(STORAGE_KEYS.BOOK2_UNLOCKED, expectedHash);
+        }
       } catch (err) {}
       const cb = App.pendingUnlockCallback;
       closePasscodeModal();
-      showToast("Book 2 unlocked!");
+      showToast(`${targetBook ? getBookShortLabel(targetBook) : "Story"} unlocked!`);
       if (typeof cb === "function") {
         cb();
       } else {
@@ -1909,21 +2099,6 @@ function bindEvents() {
       errEl.classList.remove("hidden");
       input.select();
     }
-  });
-
-  // Edit Titles Modal
-  document.getElementById("btn-edit-titles").addEventListener("click", openEditTitlesModal);
-  document.getElementById("btn-close-titles-modal").addEventListener("click", () => {
-    document.getElementById("edit-titles-modal").classList.add("hidden");
-  });
-  document.getElementById("btn-save-titles").addEventListener("click", saveCustomTitlesFromModal);
-  document.getElementById("btn-reset-titles").addEventListener("click", () => {
-    localStorage.removeItem(STORAGE_KEYS.TITLES);
-    App.customTitles = null;
-    applyCustomTitles();
-    renderLibrary();
-    document.getElementById("edit-titles-modal").classList.add("hidden");
-    showToast("Restored default titles");
   });
 
   // Local .docx Upload / Preview Input
@@ -1936,13 +2111,48 @@ function bindEvents() {
       const parsed = await parseDocxArrayBuffer(buf);
       if (!parsed.chapters.length) throw new Error("No chapters detected in .docx");
 
-      const isBook1 = /book\s*1/i.test(file.name);
-      const targetBook = getBook(isBook1 ? "book-1" : "book-2");
-      targetBook.chapters = parsed.chapters;
-      targetBook.chapterCount = parsed.chapters.length;
-      targetBook.wordCount = parsed.wordCount;
-      renderLibrary();
-      showToast(`Updated ${targetBook.title} (${parsed.chapters.length} chapters loaded!)`);
+      const baseNameLower = file.name.replace(/\.docx$/i, "").toLowerCase();
+      let targetBook = (App.data.books || []).find((b) => {
+        const srcBase = (b.sourceFile || "").split("/").pop().replace(/\.docx$/i, "").toLowerCase();
+        return srcBase && srcBase === baseNameLower;
+      });
+
+      if (!targetBook && /book\s*1/i.test(file.name)) targetBook = getBook("book-1");
+      if (!targetBook && /book\s*2/i.test(file.name)) targetBook = getBook("book-2");
+
+      if (targetBook) {
+        targetBook.chapters = parsed.chapters;
+        targetBook.chapterCount = parsed.chapters.length;
+        targetBook.wordCount = parsed.wordCount;
+        renderLibrary();
+        showToast(`Updated ${targetBook.title} (${parsed.chapters.length} chapters loaded!)`);
+      } else {
+        const cleanTitle = file.name.replace(/\.docx$/i, "").replace(/[_-]+/g, " ").trim();
+        const universe = inferUniverseFromFilename(file.name);
+        const uMeta = getUniverseMeta(universe);
+        const slug = baseNameLower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `preview-${Date.now()}`;
+        const newId = getBook(slug) ? `${slug}-${Date.now()}` : slug;
+        targetBook = {
+          id: newId,
+          universe,
+          series: cleanTitle,
+          title: cleanTitle,
+          subtitle: "Local .docx Preview",
+          volumeLabel: "PREVIEW",
+          emblem: uMeta.icon || "📖",
+          coverTheme: uMeta.coverTheme || "cover-default",
+          badge: "Local Preview",
+          sourceFile: file.name,
+          wordCount: parsed.wordCount,
+          chapterCount: parsed.chapters.length,
+          locked: false,
+          chapters: parsed.chapters
+        };
+        App.data.books.push(targetBook);
+        App.selectedUniverse = "all";
+        renderLibrary();
+        showToast(`Loaded "${targetBook.title}" (${parsed.chapters.length} chapters)!`);
+      }
     } catch (err) {
       showToast(`Error loading .docx: ${err.message}`);
     }
@@ -1955,13 +2165,12 @@ function bindEvents() {
       exportedAt: new Date().toISOString(),
       progress: App.progress,
       bookmarks: App.bookmarks,
-      prefs: App.prefs,
-      customTitles: App.customTitles
+      prefs: App.prefs
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "hp-chronicles-reading-progress.json";
+    a.download = "multiverse-archives-reading-progress.json";
     a.click();
     showToast("Exported reading progress & bookmarks");
   });
@@ -2016,7 +2225,6 @@ function bindEvents() {
       closeSearchModal();
       closePasscodeModal();
       closeAllDrawers();
-      document.getElementById("edit-titles-modal").classList.add("hidden");
       return;
     }
 
@@ -2056,38 +2264,6 @@ function bindEvents() {
   });
 }
 
-function openEditTitlesModal() {
-  const b1 = getBook("book-1");
-  const b2 = getBook("book-2");
-  document.getElementById("input-series-title").value = App.data.seriesTitle || "";
-  document.getElementById("input-series-subtitle").value = App.data.seriesSubtitle || "";
-  document.getElementById("input-book1-title").value = b1?.title || "";
-  document.getElementById("input-book1-subtitle").value = b1?.subtitle || "";
-  document.getElementById("input-book2-title").value = b2?.title || "";
-  document.getElementById("input-book2-subtitle").value = b2?.subtitle || "";
-  document.getElementById("edit-titles-modal").classList.remove("hidden");
-}
-
-function saveCustomTitlesFromModal() {
-  App.customTitles = {
-    seriesTitle: document.getElementById("input-series-title").value.trim() || DEFAULT_TITLES.seriesTitle,
-    seriesSubtitle: document.getElementById("input-series-subtitle").value.trim() || DEFAULT_TITLES.seriesSubtitle,
-    "book-1": {
-      title: document.getElementById("input-book1-title").value.trim() || DEFAULT_TITLES["book-1"].title,
-      subtitle: document.getElementById("input-book1-subtitle").value.trim() || DEFAULT_TITLES["book-1"].subtitle
-    },
-    "book-2": {
-      title: document.getElementById("input-book2-title").value.trim() || DEFAULT_TITLES["book-2"].title,
-      subtitle: document.getElementById("input-book2-subtitle").value.trim() || DEFAULT_TITLES["book-2"].subtitle
-    }
-  };
-  localStorage.setItem(STORAGE_KEYS.TITLES, JSON.stringify(App.customTitles));
-  applyCustomTitles();
-  renderLibrary();
-  document.getElementById("edit-titles-modal").classList.add("hidden");
-  showToast("Updated series & book titles");
-}
-
 function closeAllDrawers() {
   document.getElementById("drawer-backdrop").classList.add("hidden");
   document.getElementById("toc-drawer").classList.add("hidden");
@@ -2097,7 +2273,7 @@ function closeAllDrawers() {
 
 function handleHashNavigation() {
   const hash = window.location.hash || "";
-  const match = hash.match(/^#(book-[12])\/chapter-(\d+)$/i);
+  const match = hash.match(/^#([a-z0-9-]+)\/chapter-(\d+)$/i);
   if (match) {
     const bookId = match[1].toLowerCase();
     const chapNum = parseInt(match[2], 10);
@@ -2112,6 +2288,50 @@ function handleHashNavigation() {
    ============================================================================ */
 function getBook(bookId) {
   return (App.data.books || []).find((b) => b.id === bookId);
+}
+
+function getUniverseMeta(universeKey) {
+  const key = universeKey || "other";
+  const fromData = App.data.universes && App.data.universes[key];
+  if (fromData) return fromData;
+
+  const titleCase = key
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+  return {
+    name: titleCase || "Other Stories",
+    icon: "📖",
+    coverTheme: "cover-default",
+    disclaimer: DEFAULT_SITE_CONFIG.defaultDisclaimer
+  };
+}
+
+function getBookShortLabel(book) {
+  if (!book) return "Story";
+  const m = String(book.id || "").match(/^book-(\d+)$/i);
+  if (m) return `Book ${m[1]}`;
+  return book.title || "Story";
+}
+
+function getAdjacentBookInSeries(book, dir) {
+  if (!book || !book.series) return null;
+  const seriesBooks = (App.data.books || []).filter((b) => b.series === book.series);
+  const idx = seriesBooks.findIndex((b) => b.id === book.id);
+  if (idx === -1) return null;
+  return seriesBooks[idx + dir] || null;
+}
+
+function inferUniverseFromFilename(filename) {
+  const lower = String(filename || "").toLowerCase();
+  if (/(marvel|avengers|iron\s*man|spider|stark|thor|loki|x-?men|mcu)/i.test(lower)) {
+    return "marvel";
+  }
+  if (/(harry\s*potter|potter|hogwarts|wizarding|book\s*[12])/i.test(lower)) {
+    return "harry-potter";
+  }
+  return "other";
 }
 
 function getChapter(bookId, chapterNum) {
