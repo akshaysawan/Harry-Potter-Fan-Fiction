@@ -66,7 +66,7 @@ function Parse-JsonBook {
     $resolvedTitle = if ($BookTitle) { $BookTitle } elseif ($src.title) { [string]$src.title } else { [System.IO.Path]::GetFileNameWithoutExtension($fileInfo.Name) }
     $resolvedSub = if ($BookSubtitle) { $BookSubtitle } elseif ($src.subtitle) { [string]$src.subtitle } else { "" }
     $resolvedVol = if ($VolumeLabel) { $VolumeLabel } elseif ($src.volumeLabel) { [string]$src.volumeLabel } else { "STORY" }
-    $resolvedEmblem = if ($Emblem) { $Emblem } elseif ($src.emblem) { [string]$src.emblem } else { "✦" }
+    $resolvedEmblem = if ($Emblem) { $Emblem } elseif ($src.emblem) { [string]$src.emblem } else { [string][char]0x2726 }
     $rawTheme = if ($CoverTheme) { $CoverTheme } elseif ($src.coverTheme) { [string]$src.coverTheme } else { "cover-default" }
     $resolvedTheme = Normalize-CoverTheme $rawTheme
     $resolvedBadge = if ($Badge) { $Badge } elseif ($src.badge) { [string]$src.badge } else { "Story" }
@@ -275,7 +275,7 @@ if (Test-Path $catalogPath) {
 } else {
     $catalog = [pscustomobject]@{
         siteTitle    = "The Multiverse Archives"
-        siteSubtitle = "Unofficial Multi-Fandom Fan Fiction Library — Wizarding World, Marvel & Beyond"
+        siteSubtitle = "Unofficial Multi-Fandom Fan Fiction Library - Wizarding World, Marvel & Beyond"
         universes    = [pscustomobject]@{}
         books        = @()
     }
@@ -296,7 +296,7 @@ foreach ($entry in $catalog.books) {
     $seenFiles[(Resolve-Path $fullPath).Path.ToLowerInvariant()] = $true
     $universeId = if ($entry.universe) { $entry.universe } else { "other" }
     $uniMeta = $catalog.universes.$universeId
-    $emblem = if ($entry.emblem) { $entry.emblem } elseif ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { "✦" }
+    $emblem = if ($entry.emblem) { $entry.emblem } elseif ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { [string][char]0x2726 }
     $rawCover = if ($entry.coverTheme) { $entry.coverTheme } elseif ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "cover-default" }
     $coverTheme = Normalize-CoverTheme $rawCover
     $volLabel = if ($entry.volumeLabel) { $entry.volumeLabel } else { "STORY" }
@@ -364,7 +364,7 @@ foreach ($file in $discoveredFiles) {
     $cleanTitle = ($baseTitle -replace '\s*\(WIP\)\s*', '').Trim()
     $badge = if ($isWip) { "Work in Progress" } else { "Story" }
     $bookId = Slugify-Id $cleanTitle
-    $emblem = if ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { "✦" }
+    $emblem = if ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { [string][char]0x2726 }
     $rawDiscTheme = if ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "cover-default" }
     $coverTheme = Normalize-CoverTheme $rawDiscTheme
     $sub = if ($uniMeta -and $uniMeta.name) { "$($uniMeta.name) Fan Fiction" } else { "Fan Fiction" }
