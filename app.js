@@ -765,6 +765,7 @@ function openReader(bookId, chapterNum, targetParagraphIndex = null, highlightTe
   }
 
   // Toggle UI Views
+  document.body.classList.add("view-reader");
   document.getElementById("library-view").classList.add("hidden");
   document.getElementById("reader-view").classList.remove("hidden");
   document.getElementById("btn-home").classList.remove("hidden");
@@ -789,6 +790,7 @@ function openReader(bookId, chapterNum, targetParagraphIndex = null, highlightTe
 function showLibraryView() {
   stopAndCloseTts();
   App.view = "library";
+  document.body.classList.remove("view-reader");
   document.body.classList.remove("mode-paginated");
   document.getElementById("reader-view").classList.add("hidden");
   document.getElementById("library-view").classList.remove("hidden");
@@ -1011,8 +1013,10 @@ function recalculatePagination(targetParaIdx = null) {
   // Show chapter header only on Page 0
   headerEl.classList.toggle("hidden", App.pageIndex > 0);
 
-  const gap = 80; // 5rem gap in px
-  const innerWidth = paperEl.clientWidth - 80; // 2.5rem left + 2.5rem right padding
+  const cs = window.getComputedStyle(paperEl);
+  const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+  const gap = window.innerWidth <= 640 ? 32 : 80;
+  const innerWidth = Math.max(200, Math.floor(paperEl.clientWidth - padX));
   contentEl.style.columnWidth = `${innerWidth}px`;
   contentEl.style.columnGap = `${gap}px`;
 
@@ -1515,6 +1519,14 @@ function executeFullTextSearch() {
 function applyPreferences() {
   const p = App.prefs;
   document.documentElement.setAttribute("data-theme", p.theme);
+  const themeColors = {
+    dark: "#151821",
+    parchment: "#f5ecd9",
+    sepia: "#f4ecd8",
+    light: "#ffffff"
+  };
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", themeColors[p.theme] || "#151821");
   document.documentElement.style.setProperty("--reader-font-family", FONT_STACKS[p.font] || FONT_STACKS.crimson);
   document.documentElement.style.setProperty("--reader-font-size", `${p.fontSize}px`);
   document.documentElement.style.setProperty("--reader-line-height", String(p.lineHeight));
@@ -2231,13 +2243,15 @@ function bindEvents() {
     e.target.value = "";
   });
 
-  // Window Scroll & Resize
+  // Window Scroll, Resize & Orientation Change
   window.addEventListener("scroll", updateScrollProgress, { passive: true });
-  window.addEventListener("resize", () => {
+  const handleViewportChange = () => {
     if (App.view === "reader" && App.prefs.mode === "paginated") {
       recalculatePagination();
     }
-  });
+  };
+  window.addEventListener("resize", handleViewportChange);
+  window.addEventListener("orientationchange", () => setTimeout(handleViewportChange, 120));
 
   // Global Keyboard Shortcuts
   window.addEventListener("keydown", (e) => {

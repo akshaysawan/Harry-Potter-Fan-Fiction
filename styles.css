@@ -104,6 +104,8 @@ html, body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   transition: background-color 0.25s ease, color 0.25s ease;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
 }
 
 .hidden {
@@ -1274,10 +1276,12 @@ body.tts-active .chapter-content h3.scene-subhead:hover {
 body.mode-paginated {
   overflow: hidden;
   height: 100vh;
+  height: 100dvh;
 }
 
 body.mode-paginated .reader-view {
   height: calc(100vh - var(--header-height));
+  height: calc(100dvh - var(--header-height));
   padding: 1rem 3.5rem 3.25rem;
   align-items: stretch;
   overflow: hidden;
@@ -1345,17 +1349,31 @@ body.mode-paginated .chapter-content {
   bottom: 0;
   left: 0;
   right: 0;
-  height: 40px;
+  min-height: 40px;
+  padding: 0 1.25rem env(safe-area-inset-bottom);
   background: var(--bg-header);
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-top: 1px solid var(--border-color);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1.25rem;
+  gap: 0.5rem;
   font-size: 0.78rem;
   color: var(--text-muted);
   z-index: 120;
+}
+
+#bottom-book-chapter {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#bottom-progress-pct {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .bottom-bar-center {
@@ -2034,53 +2052,395 @@ body.mode-paginated .chapter-content {
   z-index: 500;
 }
 
-/* Responsive Adjustments */
+/* Responsive Adjustments (Tablet & Mobile) */
 @media (max-width: 768px) {
+  :root {
+    --header-height: 56px;
+  }
+
   .hide-mobile {
+    display: none !important;
+  }
+
+  .app-header {
+    padding: 0 0.65rem;
+    gap: 0.35rem;
+  }
+
+  .header-left,
+  .header-right {
+    gap: 0.2rem;
+    flex-shrink: 0;
+  }
+
+  .brand-crest {
+    width: 30px;
+    height: 30px;
+    font-size: 0.98rem;
+  }
+
+  .brand-title {
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
+
+  .brand-subtitle {
     display: none;
   }
+
+  /* In Reader Mode on mobile, the Back button replaces the brand logo so the chapter selector has space */
+  body.view-reader .brand-logo {
+    display: none;
+  }
+
+  body.view-reader .reader-nav-center {
+    justify-content: flex-start;
+    gap: 0.35rem;
+  }
+
+  .book-switcher-pills {
+    display: none;
+  }
+
+  .toc-trigger-btn {
+    padding: 0.38rem 0.65rem;
+    font-size: 0.8rem;
+    gap: 0.35rem;
+    max-width: 100%;
+    min-width: 0;
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .icon-btn {
+    padding: 0.42rem;
+    min-width: 38px;
+    min-height: 38px;
+  }
+
+  /* Library View */
+  .library-view {
+    padding: 1.5rem 0.9rem 3.5rem;
+  }
+
+  .hero-section {
+    margin-bottom: 1.5rem;
+  }
+
+  .hero-subtitle {
+    font-size: 1rem;
+    line-height: 1.45;
+  }
+
+  .sync-status-pill {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.35;
+    padding: 0.4rem 0.85rem;
+  }
+
+  .universe-filter-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 0.15rem 0.1rem 0.35rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .universe-filter-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .universe-tab-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 40px;
+  }
+
   .bookshelf-grid {
     grid-template-columns: 1fr;
+    gap: 1.25rem;
   }
+
   .continue-reading-card {
     flex-direction: column;
     align-items: flex-start;
+    padding: 1.15rem;
+    gap: 0.9rem;
   }
-  .continue-right, .continue-right button {
+
+  .continue-right,
+  .continue-right button {
     width: 100%;
+    min-height: 44px;
   }
+
+  .book-card {
+    padding: 1.25rem;
+  }
+
   .book-card-top {
     flex-direction: column;
     align-items: center;
     text-align: center;
+    gap: 1rem;
   }
-  .book-badge-row, .book-stats-grid {
+
+  .book-cover-art {
+    width: 98px;
+    height: 142px;
+  }
+
+  .book-badge-row,
+  .book-stats-grid {
     justify-content: center;
+    flex-wrap: wrap;
   }
+
+  .book-card-actions {
+    flex-wrap: wrap;
+  }
+
+  .book-card-actions button {
+    min-height: 44px;
+  }
+
+  .footer-card {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 1.2rem;
+    gap: 1rem;
+  }
+
+  .footer-card-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .footer-card-actions > label,
+  .footer-card-actions > button {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  /* Reader View (Scroll & Paginated) */
+  .reader-view {
+    padding: 0.75rem 0.45rem 4.75rem;
+  }
+
+  body.tts-active .reader-view {
+    padding-bottom: 10rem;
+  }
+
+  .reader-paper {
+    padding: 1.5rem 1.15rem 2.25rem;
+    border-radius: 10px;
+  }
+
+  .chapter-header {
+    margin-bottom: 1.75rem;
+    padding-bottom: 1rem;
+  }
+
+  .chapter-content {
+    hyphens: auto;
+    -webkit-hyphens: auto;
+  }
+
+  .chapter-content p {
+    text-indent: 1.1em;
+    margin-bottom: 1.05em;
+  }
+
+  .chapter-content p.first-para::first-letter {
+    font-size: 2.65em;
+    padding-right: 8px;
+  }
+
   .chapter-Resize-nav {
     grid-template-columns: 1fr;
+    gap: 0.75rem;
   }
+
+  .chapter-nav-card {
+    padding: 0.9rem 1rem;
+    min-height: 60px;
+  }
+
   .next-card {
     text-align: left;
   }
-  .brand-titles {
-    display: none;
-  }
+
   body.mode-paginated .reader-view {
-    padding: 0.5rem 1.25rem 3rem;
+    padding: 0.4rem 0.5rem calc(2.9rem + env(safe-area-inset-bottom));
   }
+
+  body.mode-paginated .reader-paper {
+    padding: 1.15rem 1.1rem;
+    border-radius: 8px;
+  }
+
+  .page-turn-zone {
+    width: 36px;
+    opacity: 0.18;
+  }
+
+  .reader-bottom-bar {
+    padding: 0 0.75rem env(safe-area-inset-bottom);
+    font-size: 0.73rem;
+  }
+
+  .bottom-bar-center {
+    gap: 0.45rem;
+  }
+
+  .mini-page-btn {
+    padding: 5px 10px;
+    min-height: 30px;
+  }
+
+  /* Floating Read-Aloud TTS Bar */
   .tts-player-bar {
+    bottom: calc(44px + env(safe-area-inset-bottom));
+    width: calc(100vw - 0.9rem);
     flex-wrap: wrap;
-    padding: 0.6rem 0.75rem;
+    padding: 0.65rem 0.8rem;
     gap: 0.5rem;
+    border-radius: 12px;
   }
+
   .tts-status-center {
     order: -1;
     width: 100%;
     flex: none;
   }
+
+  .tts-controls-left,
+  .tts-controls-right {
+    gap: 0.35rem;
+  }
+
   .tts-voice-select {
     max-width: 125px;
+    min-height: 34px;
+  }
+
+  .tts-rate-select {
+    min-height: 34px;
+  }
+
+  /* Drawers & Modals (prevent iOS input zoom with 16px font-size) */
+  .side-drawer {
+    width: min(390px, 95vw);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .drawer-input,
+  #global-search-input {
+    font-size: 16px;
+  }
+
+  .toc-item {
+    padding: 0.8rem 0.9rem;
+  }
+
+  .toc-check-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .modal-overlay {
+    padding: 0.75rem;
+    align-items: flex-start;
+  }
+
+  .search-modal-card {
+    max-height: 88vh;
+    max-height: 88dvh;
+    margin-top: 0.5rem;
+  }
+
+  .search-scope-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 0.2rem;
+    scrollbar-width: none;
+  }
+
+  .search-scope-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .scope-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 32px;
+  }
+
+  .small-modal-card {
+    margin-top: 8vh;
+    width: min(440px, 100%);
+  }
+
+  .toast-notification {
+    bottom: calc(54px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 1.5rem);
+    text-align: center;
+  }
+}
+
+/* Compact Phone Polish (<= 520px) */
+@media (max-width: 520px) {
+  .app-header {
+    padding: 0 0.45rem;
+    gap: 0.25rem;
+  }
+
+  .icon-btn {
+    min-width: 34px;
+    min-height: 36px;
+    padding: 0.35rem;
+  }
+
+  .brand-title {
+    font-size: 0.78rem;
+  }
+
+  .reader-view {
+    padding: 0 0 4.5rem;
+  }
+
+  .reader-paper {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    box-shadow: none;
+    padding: 1.35rem 1.05rem 2.25rem;
+  }
+
+  .chapter-title {
+    font-size: 1.35rem;
+  }
+
+  .book-card-actions {
+    flex-direction: column;
+  }
+
+  .book-card-actions > button {
+    width: 100%;
+  }
+
+  .side-drawer {
+    width: 100vw;
+  }
+
+  .tts-voice-select {
+    max-width: 105px;
   }
 }
 
