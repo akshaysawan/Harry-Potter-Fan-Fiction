@@ -1,8 +1,9 @@
-name: Auto-Update Books Data on .docx Push
+name: Auto-Update Books Data on Story Push
 
 on:
   push:
     paths:
+      - 'stories/**/*.json'
       - '**/*.docx'
       - 'catalog.json'
       - 'build-books.ps1'
@@ -18,7 +19,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Rebuild books-data.js from .docx files
+      - name: Rebuild books-data.js from story files
         shell: pwsh
         run: ./build-books.ps1
 
@@ -30,6 +31,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes to books-data.js"
           else
-            git commit -m "chore: auto-update books-data.js from .docx"
+            git commit -m "chore: auto-update books-data.js from story files"
             git push
           fi

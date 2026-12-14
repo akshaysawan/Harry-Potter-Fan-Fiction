@@ -153,14 +153,14 @@
       <!-- Populated dynamically from books data -->
     </section>
 
-    <!-- Quick Utility Bar: Load updated .docx or Backup/Restore Progress -->
+    <!-- Quick Utility Bar: Load updated story (.json / .docx) or Backup/Restore Progress -->
     <section class="library-footer-bar">
       <div class="footer-card">
         <div class="footer-card-info">
-          <h3>Live GitHub Pages &amp; .docx Sync</h3>
-          <p>When hosted on GitHub Pages, pushing an updated <code>.docx</code> file to your repository automatically
-            updates the chapters here. You can also preview an updated <code>.docx</code> file directly from your
-            computer anytime:</p>
+          <h3>Live GitHub Pages &amp; Story Sync</h3>
+          <p>When hosted on GitHub Pages, pushing updated <code>.json</code> or <code>.docx</code> story files to your
+            repository automatically updates the chapters here. You can also preview a local story file directly from
+            your computer anytime:</p>
         </div>
         <div class="footer-card-actions">
           <label for="docx-file-input" class="secondary-btn cursor-pointer">
@@ -169,9 +169,9 @@
               <polyline points="17 8 12 3 7 8"></polyline>
               <line x1="12" y1="3" x2="12" y2="15"></line>
             </svg>
-            <span>Load / Preview .docx File</span>
+            <span>Load / Preview Story (.json / .docx)</span>
           </label>
-          <input id="docx-file-input" type="file" accept=".docx" class="hidden" />
+          <input id="docx-file-input" type="file" accept=".json,.docx" class="hidden" />
           <button id="btn-export-data" class="secondary-btn" title="Export bookmarks and reading progress">
             Export Progress
           </button>

@@ -230,7 +230,7 @@ function applySiteBranding() {
 }
 
 /* ============================================================================
-   2. LIVE .DOCX PARSER IN BROWSER (Auto-Sync on GitHub Pages & File Preview)
+   2. LIVE STORY SYNC (.json & .docx) IN BROWSER (GitHub Pages & File Preview)
    ============================================================================ */
 async function syncLiveDocxFilesIfHosted() {
   if (window.location.protocol !== "http:" && window.location.protocol !== "https:") {
@@ -245,15 +245,27 @@ async function syncLiveDocxFilesIfHosted() {
       const resp = await fetch(url, { cache: "no-cache" });
       if (!resp.ok) continue;
       const buf = await resp.arrayBuffer();
-      // Parse the live .docx if its byte size differs from pre-built books-data.js
+      // Sync live source file if its byte size differs from pre-built books-data.js
       if (buf.byteLength !== book.fileSize) {
-        const parsed = await parseDocxArrayBuffer(buf);
-        if (parsed && parsed.chapters.length > 0) {
-          book.chapters = parsed.chapters;
-          book.chapterCount = parsed.chapters.length;
-          book.wordCount = parsed.wordCount;
-          book.fileSize = buf.byteLength;
-          updatedAny = true;
+        if (/\.json$/i.test(book.sourceFile)) {
+          const text = new TextDecoder("utf-8").decode(buf);
+          const jsonBook = JSON.parse(text);
+          if (jsonBook && Array.isArray(jsonBook.chapters) && jsonBook.chapters.length > 0) {
+            book.chapters = jsonBook.chapters;
+            book.chapterCount = jsonBook.chapters.length;
+            book.wordCount = jsonBook.wordCount || jsonBook.chapters.reduce((a, c) => a + (c.wordCount || 0), 0);
+            book.fileSize = buf.byteLength;
+            updatedAny = true;
+          }
+        } else {
+          const parsed = await parseDocxArrayBuffer(buf);
+          if (parsed && parsed.chapters.length > 0) {
+            book.chapters = parsed.chapters;
+            book.chapterCount = parsed.chapters.length;
+            book.wordCount = parsed.wordCount;
+            book.fileSize = buf.byteLength;
+            updatedAny = true;
+          }
         }
       }
     } catch (err) {
@@ -266,7 +278,7 @@ async function syncLiveDocxFilesIfHosted() {
     if (App.view === "reader") {
       renderChapter(App.activeBookId, App.activeChapterNum, false);
     }
-    showToast("Synced latest chapters from repository .docx files");
+    showToast("Synced latest chapters from repository story files");
   }
 }
 
@@ -535,9 +547,9 @@ function renderLibrary() {
       <div class="empty-universe-icon">${escapeHtml(uMeta.icon || "📖")}</div>
       <h3>No ${escapeHtml(uMeta.name)} Stories Yet</h3>
       <p>
-        Add any <code>.docx</code> manuscript under <code>stories/${escapeHtml(App.selectedUniverse)}/</code>
+        Add any <code>.json</code> or <code>.docx</code> manuscript under <code>stories/${escapeHtml(App.selectedUniverse)}/</code>
         and register it in <code>catalog.json</code> (or push to GitHub) to publish it here automatically — or click
-        <strong>Load / Preview .docx File</strong> below to read locally right away.
+        <strong>Load / Preview Story</strong> below to read locally right away.
       </p>
     `;
     grid.appendChild(empty);
@@ -562,7 +574,8 @@ function renderLibrary() {
     const card = document.createElement("article");
     card.className = "book-card";
     const isWip = (book.badge || "").toLowerCase().includes("progress") || (book.badge || "").toLowerCase().includes("wip");
-    const coverTheme = book.coverTheme || uMeta.coverTheme || `cover-${book.id}`;
+    const rawTheme = book.coverTheme || uMeta.coverTheme || `cover-${book.id}`;
+    const coverTheme = rawTheme.startsWith("cover-") ? rawTheme : `cover-${rawTheme}`;
     const volumeLabel = book.volumeLabel || `STORY ${idx + 1}`;
     const emblem = book.emblem || uMeta.icon || "📖";
     const spineTitle = book.title.replace(/^Book \d+:\s*/i, "");
@@ -2101,47 +2114,63 @@ function bindEvents() {
     }
   });
 
-  // Local .docx Upload / Preview Input
+  // Local Story (.json or .docx) Upload / Preview Input
   document.getElementById("docx-file-input").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       showToast(`Reading ${file.name}...`);
-      const buf = await file.arrayBuffer();
-      const parsed = await parseDocxArrayBuffer(buf);
-      if (!parsed.chapters.length) throw new Error("No chapters detected in .docx");
+      const isJson = /\.json$/i.test(file.name);
+      let parsed = null;
+      let jsonMeta = null;
 
-      const baseNameLower = file.name.replace(/\.docx$/i, "").toLowerCase();
-      let targetBook = (App.data.books || []).find((b) => {
-        const srcBase = (b.sourceFile || "").split("/").pop().replace(/\.docx$/i, "").toLowerCase();
+      if (isJson) {
+        const text = await file.text();
+        jsonMeta = JSON.parse(text);
+        if (!jsonMeta || !Array.isArray(jsonMeta.chapters) || !jsonMeta.chapters.length) {
+          throw new Error("No chapters array detected in JSON file");
+        }
+        const wordCount = jsonMeta.wordCount || jsonMeta.chapters.reduce((acc, c) => acc + (c.wordCount || 0), 0);
+        parsed = { chapters: jsonMeta.chapters, wordCount };
+      } else {
+        const buf = await file.arrayBuffer();
+        parsed = await parseDocxArrayBuffer(buf);
+        if (!parsed.chapters.length) throw new Error("No chapters detected in .docx");
+      }
+
+      const baseNameLower = file.name.replace(/\.(docx|json)$/i, "").toLowerCase();
+      let targetBook = (jsonMeta?.id ? getBook(jsonMeta.id) : null) || (App.data.books || []).find((b) => {
+        const srcBase = (b.sourceFile || "").split("/").pop().replace(/\.(docx|json)$/i, "").toLowerCase();
         return srcBase && srcBase === baseNameLower;
       });
 
-      if (!targetBook && /book\s*1/i.test(file.name)) targetBook = getBook("book-1");
-      if (!targetBook && /book\s*2/i.test(file.name)) targetBook = getBook("book-2");
+      if (!targetBook && /book[\s-]*1/i.test(file.name)) targetBook = getBook("book-1");
+      if (!targetBook && /book[\s-]*2/i.test(file.name)) targetBook = getBook("book-2");
 
       if (targetBook) {
         targetBook.chapters = parsed.chapters;
         targetBook.chapterCount = parsed.chapters.length;
         targetBook.wordCount = parsed.wordCount;
+        if (jsonMeta?.title) targetBook.title = jsonMeta.title;
+        if (jsonMeta?.subtitle) targetBook.subtitle = jsonMeta.subtitle;
         renderLibrary();
         showToast(`Updated ${targetBook.title} (${parsed.chapters.length} chapters loaded!)`);
       } else {
-        const cleanTitle = file.name.replace(/\.docx$/i, "").replace(/[_-]+/g, " ").trim();
-        const universe = inferUniverseFromFilename(file.name);
+        const cleanTitle = jsonMeta?.title || file.name.replace(/\.(docx|json)$/i, "").replace(/[_-]+/g, " ").trim();
+        const universe = jsonMeta?.universe || inferUniverseFromFilename(file.name);
         const uMeta = getUniverseMeta(universe);
-        const slug = baseNameLower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `preview-${Date.now()}`;
+        const slug = (jsonMeta?.id || baseNameLower).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `preview-${Date.now()}`;
         const newId = getBook(slug) ? `${slug}-${Date.now()}` : slug;
         targetBook = {
           id: newId,
           universe,
-          series: cleanTitle,
+          series: jsonMeta?.series || cleanTitle,
           title: cleanTitle,
-          subtitle: "Local .docx Preview",
-          volumeLabel: "PREVIEW",
-          emblem: uMeta.icon || "📖",
-          coverTheme: uMeta.coverTheme || "cover-default",
-          badge: "Local Preview",
+          subtitle: jsonMeta?.subtitle || (isJson ? "Local JSON Preview" : "Local .docx Preview"),
+          volumeLabel: jsonMeta?.volumeLabel || "PREVIEW",
+          emblem: jsonMeta?.emblem || uMeta.icon || "📖",
+          coverTheme: jsonMeta?.coverTheme || uMeta.coverTheme || "cover-default",
+          badge: jsonMeta?.badge || "Local Preview",
           sourceFile: file.name,
           wordCount: parsed.wordCount,
           chapterCount: parsed.chapters.length,
@@ -2154,7 +2183,7 @@ function bindEvents() {
         showToast(`Loaded "${targetBook.title}" (${parsed.chapters.length} chapters)!`);
       }
     } catch (err) {
-      showToast(`Error loading .docx: ${err.message}`);
+      showToast(`Error loading file: ${err.message}`);
     }
     e.target.value = "";
   });

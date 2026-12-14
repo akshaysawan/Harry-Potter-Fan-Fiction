@@ -5,19 +5,19 @@
     "harry-potter": {
       "name": "Harry Potter",
       "icon": "⚡",
-      "coverTheme": "hp-1",
+      "coverTheme": "cover-hp-1",
       "disclaimer": "Unofficial, non-commercial fan fiction. The Harry Potter universe, characters, and related indicia are the property of J.K. Rowling and Warner Bros. Entertainment Inc. No infringement intended."
     },
     "marvel": {
       "name": "Marvel",
       "icon": "🛡️",
-      "coverTheme": "marvel",
+      "coverTheme": "cover-marvel",
       "disclaimer": "Unofficial, non-commercial fan fiction. The Marvel universe, characters, and related indicia are the property of Marvel Characters, Inc., Marvel Entertainment, and The Walt Disney Company. No infringement intended."
     },
     "other": {
       "name": "Other Stories",
       "icon": "✦",
-      "coverTheme": "default",
+      "coverTheme": "cover-default",
       "disclaimer": "Unofficial, non-commercial fan fiction written purely for entertainment. All original characters, worlds, and trademarks remain the property of their respective copyright holders. No infringement intended."
     }
   },
@@ -27,12 +27,12 @@
       "universe": "harry-potter",
       "series": "The Harry Potter Chronicles",
       "title": "Book 1: The Boy Who Was Loved",
-      "subtitle": "From Privet Drive to the Grand Alliance",
+      "subtitle": "From Privet Drive to the Ghosts of Number Four",
       "volumeLabel": "VOLUME I",
       "emblem": "⚡",
-      "coverTheme": "hp-1",
+      "coverTheme": "cover-hp-1",
       "badge": "Complete",
-      "sourceFile": "Harry Potter Fan Fiction - Book 1.docx",
+      "sourceFile": "stories/harry-potter/book-1.json",
       "locked": false
     },
     {
@@ -40,12 +40,12 @@
       "universe": "harry-potter",
       "series": "The Harry Potter Chronicles",
       "title": "Book 2: The Next Generation",
-      "subtitle": "The Rise of the Pantheon & The New Era",
+      "subtitle": "From the Kensington Orangery to Château Beaumont",
       "volumeLabel": "VOLUME II",
       "emblem": "🦅",
-      "coverTheme": "hp-2",
+      "coverTheme": "cover-hp-2",
       "badge": "Work in Progress",
-      "sourceFile": "Harry Potter Fan Fiction - Book 2 (WIP).docx",
+      "sourceFile": "stories/harry-potter/book-2.json",
       "locked": true,
       "passcodeHash": "3399f40c487f"
     }

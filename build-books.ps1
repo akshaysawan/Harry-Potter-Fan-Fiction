@@ -1,9 +1,101 @@
 # build-books.ps1
-# Reads catalog.json and extracts all configured + auto-discovered .docx stories
+# Reads catalog.json and compiles all configured + auto-discovered .json and .docx stories
 # (from repository root or stories/ subfolders) into standalone books-data.js.
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+function Normalize-CoverTheme([string]$theme) {
+    if (-not $theme) { return "cover-default" }
+    if ($theme.StartsWith("cover-")) { return $theme }
+    return "cover-$theme"
+}
+
+function Parse-JsonBook {
+    param(
+        [string]$FilePath,
+        [string]$RelativeSourcePath,
+        [string]$BookId,
+        [string]$UniverseId,
+        [string]$SeriesTitle,
+        [string]$BookTitle,
+        [string]$BookSubtitle,
+        [string]$VolumeLabel,
+        [string]$Emblem,
+        [string]$CoverTheme,
+        [string]$Badge,
+        [bool]$Locked = $false,
+        [string]$PasscodeHash = ""
+    )
+
+    $resolved = (Resolve-Path $FilePath).Path
+    $fileInfo = Get-Item $resolved
+    $rawText = [System.IO.File]::ReadAllText($resolved, [System.Text.Encoding]::UTF8)
+    $src = $rawText | ConvertFrom-Json
+
+    $chapters = New-Object System.Collections.Generic.List[object]
+    $totalWords = 0
+    $seq = 0
+
+    foreach ($ch in $src.chapters) {
+        $seq++
+        $paras = @($ch.paragraphs)
+        $wc = 0
+        if ($null -ne $ch.wordCount -and [int]$ch.wordCount -gt 0) {
+            $wc = [int]$ch.wordCount
+        } else {
+            foreach ($p in $paras) {
+                if ($p -and -not $p.StartsWith('<hr')) {
+                    $plain = [regex]::Replace([string]$p, '<[^>]+>', '')
+                    $wc += ($plain -split '\s+' | Where-Object { $_ -ne '' }).Count
+                }
+            }
+        }
+        $totalWords += $wc
+        $chapters.Add([ordered]@{
+            num        = $seq
+            title      = if ($ch.title) { [string]$ch.title } else { "Chapter $seq" }
+            wordCount  = $wc
+            paragraphs = $paras
+        })
+    }
+
+    $resolvedId = if ($BookId) { $BookId } elseif ($src.id) { [string]$src.id } else { Slugify-Id ([System.IO.Path]::GetFileNameWithoutExtension($fileInfo.Name)) }
+    $resolvedUni = if ($UniverseId) { $UniverseId } elseif ($src.universe) { [string]$src.universe } else { "other" }
+    $resolvedSeries = if ($SeriesTitle) { $SeriesTitle } elseif ($src.series) { [string]$src.series } else { "" }
+    $resolvedTitle = if ($BookTitle) { $BookTitle } elseif ($src.title) { [string]$src.title } else { [System.IO.Path]::GetFileNameWithoutExtension($fileInfo.Name) }
+    $resolvedSub = if ($BookSubtitle) { $BookSubtitle } elseif ($src.subtitle) { [string]$src.subtitle } else { "" }
+    $resolvedVol = if ($VolumeLabel) { $VolumeLabel } elseif ($src.volumeLabel) { [string]$src.volumeLabel } else { "STORY" }
+    $resolvedEmblem = if ($Emblem) { $Emblem } elseif ($src.emblem) { [string]$src.emblem } else { "✦" }
+    $rawTheme = if ($CoverTheme) { $CoverTheme } elseif ($src.coverTheme) { [string]$src.coverTheme } else { "cover-default" }
+    $resolvedTheme = Normalize-CoverTheme $rawTheme
+    $resolvedBadge = if ($Badge) { $Badge } elseif ($src.badge) { [string]$src.badge } else { "Story" }
+
+    $bookObj = [ordered]@{
+        id           = $resolvedId
+        universe     = $resolvedUni
+        series       = $resolvedSeries
+        title        = $resolvedTitle
+        subtitle     = $resolvedSub
+        volumeLabel  = $resolvedVol
+        emblem       = $resolvedEmblem
+        coverTheme   = $resolvedTheme
+        badge        = $resolvedBadge
+        sourceFile   = $RelativeSourcePath
+        lastModified = $fileInfo.LastWriteTimeUtc.ToString("o")
+        fileSize     = $fileInfo.Length
+        wordCount    = $totalWords
+        chapterCount = $chapters.Count
+        locked       = $Locked
+        chapters     = $chapters
+    }
+
+    if ($Locked -and $PasscodeHash) {
+        $bookObj["passcodeHash"] = $PasscodeHash
+    }
+
+    return $bookObj
+}
 
 function Escape-Html([string]$text) {
     if (-not $text) { return "" }
@@ -205,38 +297,55 @@ foreach ($entry in $catalog.books) {
     $universeId = if ($entry.universe) { $entry.universe } else { "other" }
     $uniMeta = $catalog.universes.$universeId
     $emblem = if ($entry.emblem) { $entry.emblem } elseif ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { "✦" }
-    $coverTheme = if ($entry.coverTheme) { $entry.coverTheme } elseif ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "default" }
+    $rawCover = if ($entry.coverTheme) { $entry.coverTheme } elseif ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "cover-default" }
+    $coverTheme = Normalize-CoverTheme $rawCover
     $volLabel = if ($entry.volumeLabel) { $entry.volumeLabel } else { "STORY" }
     $isLocked = [bool]$entry.locked
     $passHash = if ($entry.passcodeHash) { [string]$entry.passcodeHash } else { "" }
 
-    Write-Host "Extracting $($entry.title) [$universeId]..."
-    $parsed = Parse-DocxBook `
-        -FilePath $fullPath `
-        -RelativeSourcePath $relSource `
-        -BookId $entry.id `
-        -UniverseId $universeId `
-        -SeriesTitle ([string]$entry.series) `
-        -BookTitle $entry.title `
-        -BookSubtitle ([string]$entry.subtitle) `
-        -VolumeLabel $volLabel `
-        -Emblem $emblem `
-        -CoverTheme $coverTheme `
-        -Badge ([string]$entry.badge) `
-        -Locked $isLocked `
-        -PasscodeHash $passHash
+    Write-Host "Loading $($entry.title) [$universeId] ($relSource)..."
+    if ($fullPath -match '\.json$') {
+        $parsed = Parse-JsonBook `
+            -FilePath $fullPath `
+            -RelativeSourcePath $relSource `
+            -BookId $entry.id `
+            -UniverseId $universeId `
+            -SeriesTitle ([string]$entry.series) `
+            -BookTitle $entry.title `
+            -BookSubtitle ([string]$entry.subtitle) `
+            -VolumeLabel $volLabel `
+            -Emblem $emblem `
+            -CoverTheme $coverTheme `
+            -Badge ([string]$entry.badge) `
+            -Locked $isLocked `
+            -PasscodeHash $passHash
+    } else {
+        $parsed = Parse-DocxBook `
+            -FilePath $fullPath `
+            -RelativeSourcePath $relSource `
+            -BookId $entry.id `
+            -UniverseId $universeId `
+            -SeriesTitle ([string]$entry.series) `
+            -BookTitle $entry.title `
+            -BookSubtitle ([string]$entry.subtitle) `
+            -VolumeLabel $volLabel `
+            -Emblem $emblem `
+            -CoverTheme $coverTheme `
+            -Badge ([string]$entry.badge) `
+            -Locked $isLocked `
+            -PasscodeHash $passHash
+    }
 
     Write-Host "  -> Chapters: $($parsed.chapterCount), Words: $($parsed.wordCount)"
     $booksList.Add($parsed)
 }
 
-# 2. Auto-discover any other .docx files in root or stories/ subfolders
-$searchRoots = @($rootDir)
+# 2. Auto-discover any other .json (under stories/) or .docx files in root or stories/ subfolders
 $storiesDir = Join-Path $rootDir "stories"
+$discoveredFiles = @(Get-ChildItem -Path $rootDir -Filter "*.docx" -File)
 if (Test-Path $storiesDir) {
-    $discoveredFiles = @(Get-ChildItem -Path $rootDir -Filter "*.docx" -File) + @(Get-ChildItem -Path $storiesDir -Filter "*.docx" -File -Recurse)
-} else {
-    $discoveredFiles = @(Get-ChildItem -Path $rootDir -Filter "*.docx" -File)
+    $discoveredFiles += @(Get-ChildItem -Path $storiesDir -Filter "*.json" -File -Recurse)
+    $discoveredFiles += @(Get-ChildItem -Path $storiesDir -Filter "*.docx" -File -Recurse)
 }
 
 foreach ($file in $discoveredFiles) {
@@ -256,24 +365,42 @@ foreach ($file in $discoveredFiles) {
     $badge = if ($isWip) { "Work in Progress" } else { "Story" }
     $bookId = Slugify-Id $cleanTitle
     $emblem = if ($uniMeta -and $uniMeta.icon) { $uniMeta.icon } else { "✦" }
-    $coverTheme = if ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "default" }
+    $rawDiscTheme = if ($uniMeta -and $uniMeta.coverTheme) { $uniMeta.coverTheme } else { "cover-default" }
+    $coverTheme = Normalize-CoverTheme $rawDiscTheme
     $sub = if ($uniMeta -and $uniMeta.name) { "$($uniMeta.name) Fan Fiction" } else { "Fan Fiction" }
 
     Write-Host "Auto-discovered story: $cleanTitle [$universeId] ($relSource)..."
-    $parsed = Parse-DocxBook `
-        -FilePath $file.FullName `
-        -RelativeSourcePath $relSource `
-        -BookId $bookId `
-        -UniverseId $universeId `
-        -SeriesTitle "" `
-        -BookTitle $cleanTitle `
-        -BookSubtitle $sub `
-        -VolumeLabel "CHRONICLE" `
-        -Emblem $emblem `
-        -CoverTheme $coverTheme `
-        -Badge $badge `
-        -Locked $false `
-        -PasscodeHash ""
+    if ($file.Extension -ieq '.json') {
+        $parsed = Parse-JsonBook `
+            -FilePath $file.FullName `
+            -RelativeSourcePath $relSource `
+            -BookId "" `
+            -UniverseId $universeId `
+            -SeriesTitle "" `
+            -BookTitle "" `
+            -BookSubtitle "" `
+            -VolumeLabel "" `
+            -Emblem $emblem `
+            -CoverTheme $coverTheme `
+            -Badge "" `
+            -Locked $false `
+            -PasscodeHash ""
+    } else {
+        $parsed = Parse-DocxBook `
+            -FilePath $file.FullName `
+            -RelativeSourcePath $relSource `
+            -BookId $bookId `
+            -UniverseId $universeId `
+            -SeriesTitle "" `
+            -BookTitle $cleanTitle `
+            -BookSubtitle $sub `
+            -VolumeLabel "CHRONICLE" `
+            -Emblem $emblem `
+            -CoverTheme $coverTheme `
+            -Badge $badge `
+            -Locked $false `
+            -PasscodeHash ""
+    }
 
     Write-Host "  -> Chapters: $($parsed.chapterCount), Words: $($parsed.wordCount)"
     $booksList.Add($parsed)
@@ -290,5 +417,6 @@ $payload = [ordered]@{
 $json = $payload | ConvertTo-Json -Depth 10 -Compress
 $jsContent = "window.BOOKS_DATA = $json;`n"
 $outPath = Join-Path $rootDir "books-data.js"
-[System.IO.File]::WriteAllText($outPath, $jsContent, [System.Text.Encoding]::UTF8)
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($outPath, $jsContent, $utf8NoBom)
 Write-Host "Saved books-data.js ($(([System.IO.FileInfo]$outPath).Length) bytes)"
