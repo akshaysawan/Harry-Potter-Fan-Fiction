@@ -1,5 +1,37 @@
 # Exported PDFs & raw chat exports
+# Exported PDFs & raw chat exports
 *.pdf
+
+# Microsoft Word temporary lock files & backups
+~$*.docx
+~$*.doc
+*.tmp
+*.bak
+*.orig
+
+# Local reading progress exports
+*reading-progress*.json
+
+# OS generated files
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Local tooling / caches (if used)
+node_modules/
+npm-debug.log*
+__pycache__/
+*.pyc
+.venv/
 
 # Microsoft Word temporary lock files & backups
 ~$*.docx
